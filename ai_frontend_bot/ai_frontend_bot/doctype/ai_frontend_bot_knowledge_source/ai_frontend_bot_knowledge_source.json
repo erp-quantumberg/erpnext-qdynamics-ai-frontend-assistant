@@ -1,0 +1,141 @@
+{
+ "actions": [],
+ "allow_rename": 1,
+ "autoname": "field:title",
+ "creation": "2026-12-15 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "title",
+  "enabled",
+  "is_public",
+  "source_type",
+  "source_url",
+  "text_content",
+  "sync_section",
+  "chunk_count",
+  "character_count",
+  "last_synced_on",
+  "sync_status",
+  "error_message",
+  "chunks_json"
+ ],
+ "fields": [
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Title",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "default": "1",
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Enabled"
+  },
+  {
+   "default": "1",
+   "description": "Only public information should be enabled for the website widget.",
+   "fieldname": "is_public",
+   "fieldtype": "Check",
+   "label": "Public (safe for website)"
+  },
+  {
+   "default": "Text",
+   "fieldname": "source_type",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Source Type",
+   "options": "Text\nURL"
+  },
+  {
+   "depends_on": "eval:doc.source_type=='URL'",
+   "description": "Public page to fetch when syncing (https://...).",
+   "fieldname": "source_url",
+   "fieldtype": "Data",
+   "label": "Source URL"
+  },
+  {
+   "description": "Paste or edit the knowledge text here. For URL sources, Sync will fetch and fill this.",
+   "fieldname": "text_content",
+   "fieldtype": "Long Text",
+   "label": "Content"
+  },
+  {
+   "fieldname": "sync_section",
+   "fieldtype": "Section Break",
+   "label": "Sync / Index"
+  },
+  {
+   "default": "0",
+   "fieldname": "chunk_count",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Chunk Count",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "character_count",
+   "fieldtype": "Int",
+   "label": "Character Count",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_synced_on",
+   "fieldtype": "Datetime",
+   "label": "Last Synced On",
+   "read_only": 1
+  },
+  {
+   "default": "Not Synced",
+   "fieldname": "sync_status",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Sync Status",
+   "read_only": 1
+  },
+  {
+   "fieldname": "error_message",
+   "fieldtype": "Small Text",
+   "label": "Error Message",
+   "read_only": 1
+  },
+  {
+   "fieldname": "chunks_json",
+   "fieldtype": "Long Text",
+   "hidden": 1,
+   "label": "Chunks JSON",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-15 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "AI Frontend Bot",
+ "name": "AI Frontend Bot Knowledge Source",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

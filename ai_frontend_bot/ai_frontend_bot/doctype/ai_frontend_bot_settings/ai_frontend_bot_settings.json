@@ -1,0 +1,272 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-15 10:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "enabled",
+  "provider",
+  "model",
+  "base_url",
+  "api_key",
+  "max_tokens",
+  "requests_per_hour_per_user",
+  "frontend_section",
+  "frontend_title",
+  "frontend_logo",
+  "frontend_company_name",
+  "frontend_welcome",
+  "frontend_intro",
+  "frontend_home_points",
+  "frontend_quick_questions",
+  "frontend_business_info",
+  "frontend_system_prompt",
+  "frontend_unknown_reply",
+  "frontend_sales_message",
+  "frontend_sales_actions",
+  "website_messages_per_hour",
+  "frontend_lead_email",
+  "rag_section",
+  "rag_mode",
+  "rag_chunk_size",
+  "rag_chunk_overlap",
+  "rag_top_k",
+  "rag_max_context_chars",
+  "rag_auto_sync_last_run",
+  "rag_max_pages",
+  "rag_auto_discover_pages",
+  "rag_sitemap_url",
+  "rag_auto_sync"
+ ],
+ "fields": [
+  {
+   "default": "1",
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Enable Website Widget"
+  },
+  {
+   "default": "OpenRouter",
+   "fieldname": "provider",
+   "fieldtype": "Select",
+   "label": "Provider",
+   "options": "Anthropic\nOpenAI\nOpenAI Compatible\nGoogle Gemini\nMistral\nGroq\nDeepSeek\nxAI\nOpenRouter\nTogether AI\nFireworks AI\nOllama (local)\nLM Studio (local)"
+  },
+  {
+   "fieldname": "model",
+   "fieldtype": "Data",
+   "label": "Model"
+  },
+  {
+   "description": "Optional override. Leave blank to use the provider default.",
+   "fieldname": "base_url",
+   "fieldtype": "Data",
+   "label": "Base URL"
+  },
+  {
+   "fieldname": "api_key",
+   "fieldtype": "Password",
+   "label": "API Key"
+  },
+  {
+   "default": "2000",
+   "fieldname": "max_tokens",
+   "fieldtype": "Int",
+   "label": "Max Tokens"
+  },
+  {
+   "default": "30",
+   "fieldname": "requests_per_hour_per_user",
+   "fieldtype": "Int",
+   "label": "Requests Per Hour Per User"
+  },
+  {
+   "fieldname": "frontend_section",
+   "fieldtype": "Section Break",
+   "label": "Website Widget"
+  },
+  {
+   "default": "Q agent",
+   "fieldname": "frontend_title",
+   "fieldtype": "Data",
+   "label": "Widget Title"
+  },
+  {
+   "description": "Optional. Transparent logo above the Welcome Heading only; launcher, header and chat avatars keep the built-in qbot.gif. Falls back to qbot.gif.",
+   "fieldname": "frontend_logo",
+   "fieldtype": "Attach Image",
+   "label": "Widget Logo"
+  },
+  {
+   "default": "Quantumberg",
+   "fieldname": "frontend_company_name",
+   "fieldtype": "Data",
+   "label": "Company Name"
+  },
+  {
+   "default": "Welcome, let's chat!",
+   "fieldname": "frontend_welcome",
+   "fieldtype": "Data",
+   "label": "Welcome Heading"
+  },
+  {
+   "default": "We're here to help. Send us a message and we'll respond as soon as we can.",
+   "fieldname": "frontend_intro",
+   "fieldtype": "Small Text",
+   "label": "Welcome Text"
+  },
+  {
+   "default": "Instant AI-powered answers from your website and documents\nOmnichannel conversations across web, WhatsApp, Telegram, Messenger and Instagram\nA shared inbox with instant human takeover\nCustomer records, analytics and knowledge-gap reports\nSupport for multiple AI models with your own API keys",
+   "description": "One per line.",
+   "fieldname": "frontend_home_points",
+   "fieldtype": "Small Text",
+   "label": "Home Bullet Points"
+  },
+  {
+   "default": "What is Q agent?\nWhy use Q agent?\nHow much does Q agent cost?\nHow do I get started?",
+   "description": "One per line.",
+   "fieldname": "frontend_quick_questions",
+   "fieldtype": "Small Text",
+   "label": "Quick Questions"
+  },
+  {
+   "fieldname": "frontend_business_info",
+   "fieldtype": "Long Text",
+   "label": "Business Information",
+   "description": "Required. Add the complete, approved information about this website, products, services and work. The assistant answers only from this text; if a question is not covered, it uses the Out-of-Scope Reply."
+  },
+  {
+   "description": "Optional extra approved rules. Do not add facts from other websites, clients or outside knowledge; keep all facts in Business Information.",
+   "fieldname": "frontend_system_prompt",
+   "fieldtype": "Long Text",
+   "label": "Extra Assistant Instructions"
+  },
+  {
+   "description": "Professional message used when a question is not covered by Business Information. Leave empty for the built-in reply.",
+   "fieldname": "frontend_unknown_reply",
+   "fieldtype": "Long Text",
+   "label": "Out-of-Scope Reply"
+  },
+  {
+   "default": "We're here to help you explore new products, pricing options, and assist you with quoting.",
+   "fieldname": "frontend_sales_message",
+   "fieldtype": "Small Text",
+   "label": "Sales Card Message"
+  },
+  {
+   "default": "Connect with a Sales Associate\nRequest a Quote\nRequest Pricing Guidance\nRequest Product/Feature guidance",
+   "description": "One per line.",
+   "fieldname": "frontend_sales_actions",
+   "fieldtype": "Small Text",
+   "label": "Sales Action Buttons"
+  },
+  {
+   "default": "20",
+   "fieldname": "website_messages_per_hour",
+   "fieldtype": "Int",
+   "label": "Website Messages Per Hour"
+  },
+  {
+   "fieldname": "frontend_lead_email",
+   "fieldtype": "Data",
+   "label": "Lead Notification Email"
+  },
+  {
+   "fieldname": "rag_section",
+   "fieldtype": "Section Break",
+   "label": "Knowledge / RAG"
+  },
+  {
+   "default": "Auto",
+   "fieldname": "rag_mode",
+   "fieldtype": "Select",
+   "label": "Knowledge Mode",
+   "options": "Auto\nOff\nAlways",
+   "description": "Auto: use full Business Information when small; switch to retrieval when knowledge grows or sources are added. Off: always use full Business Information. Always: use retrieval."
+  },
+  {
+   "default": "900",
+   "fieldname": "rag_chunk_size",
+   "fieldtype": "Int",
+   "label": "Chunk Size (chars)",
+   "description": "Used when syncing knowledge sources. 600-1200 is a good range."
+  },
+  {
+   "default": "120",
+   "fieldname": "rag_chunk_overlap",
+   "fieldtype": "Int",
+   "label": "Chunk Overlap (chars)"
+  },
+  {
+   "default": "6",
+   "fieldname": "rag_top_k",
+   "fieldtype": "Int",
+   "label": "Top Chunks To Retrieve"
+  },
+  {
+   "default": "12000",
+   "fieldname": "rag_max_context_chars",
+   "fieldtype": "Int",
+   "label": "Max Retrieved Context (chars)"
+  },
+  {
+   "default": "Hourly",
+   "fieldname": "rag_auto_sync",
+   "fieldtype": "Select",
+   "label": "Auto Sync Knowledge Sources",
+   "options": "Off\nHourly\nDaily",
+   "description": "Automatically re-fetch URL sources and rebuild chunks. Text sources are rebuilt only when you click Sync/Rebuild."
+  },
+  {
+   "fieldname": "rag_auto_sync_last_run",
+   "fieldtype": "Datetime",
+   "label": "Last Auto Sync",
+   "read_only": 1
+  },
+  {
+   "fieldname": "rag_sitemap_url",
+   "fieldtype": "Data",
+   "label": "Sitemap URL",
+   "description": "Example: https://yoursite.com/sitemap.xml. Used to auto-discover website pages as Knowledge Sources."
+  },
+  {
+   "default": "0",
+   "fieldname": "rag_auto_discover_pages",
+   "fieldtype": "Check",
+   "label": "Auto Discover Pages from Sitemap",
+   "description": "When enabled, scheduler imports new pages from the sitemap and auto-syncs them."
+  },
+  {
+   "default": "50",
+   "fieldname": "rag_max_pages",
+   "fieldtype": "Int",
+   "label": "Max Sitemap Pages",
+   "description": "Safety limit for auto-imported pages."
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-12-15 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "AI Frontend Bot",
+ "name": "AI Frontend Bot Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 0
+}

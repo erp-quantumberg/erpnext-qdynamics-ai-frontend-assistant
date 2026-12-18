@@ -2,7 +2,7 @@
 if (window.top !== window.self) { return; }
 if (window.__QAGENT_WEB_WIDGET__) { return; }
 window.__QAGENT_WEB_WIDGET__ = true;
-var BUILD = "20261216b3";
+var BUILD = "20261216c1";
 var BASE = "/assets/ai_frontend_bot";
 var CSS_URL = BASE + "/css/q_agent_web.css";
 var TAILWIND_CSS_URL = BASE + "/css/q_agent_web_tailwind.css";
@@ -20,7 +20,7 @@ var fab = null;
 var view = "home";
 var sending = false;
 var submitting = false;
-var voice = { ready:false, enabled:true, listening:false, wakeEnabled:false, wakeArmed:false, wakePhrase:'hi', wakeGreeting:'Hi! How can I help you?', lang:'en-IN', gender:'female', readReplies:true };
+var voice = { ready:false, enabled:true, listening:false, lang:'en-IN', gender:'female', readReplies:true };
 var intro = null;
 var introShown = false;
 var introShowTimer = null;
@@ -77,7 +77,6 @@ resetStoredHistory();
 function onVisibilityChange() {
 if (document.hidden) { return; }
 checkDailyReset();
-/* wake word disabled */
 }
 function csrfToken() {
 var f = window.frappe || {};
@@ -197,7 +196,7 @@ sales_actions: [
 "Request Product/Feature guidance"
 ],
 whatsapp: false,
-voice: { enabled: 1, wake_enabled: 0, wake_phrase: "hi", wake_greeting: "Hi! How can I help you?", default_language: "en-IN", gender: "female", reply_enabled: 1 }
+voice: { enabled: 1, default_language: "en-IN", gender: "female", reply_enabled: 1 }
 };
 }
 function normalizeConfig(raw) {
@@ -217,9 +216,6 @@ sales_actions: listValue(raw.sales_actions, base.sales_actions),
 whatsapp: !!raw.whatsapp,
 voice: {
 enabled: v.enabled === 0 || v.enabled === false ? 0 : 1,
-wake_enabled: v.wake_enabled ? 1 : 0,
-wake_phrase: textValue(v.wake_phrase, base.voice.wake_phrase),
-wake_greeting: textValue(v.wake_greeting, base.voice.wake_greeting),
 default_language: textValue(v.default_language, base.voice.default_language),
 gender: String(v.gender || base.voice.gender) === 'male' ? 'male' : 'female',
 reply_enabled: v.reply_enabled === 0 || v.reply_enabled === false ? 0 : 1
@@ -485,7 +481,7 @@ botImage(38, "qagent-web-brand-img") +
 '<select class="qagent-web-voice-name" data-el="voice-name" aria-label="Browser voice" style="display:none"><option value="">Browser voice</option></select>' +
 '<button type="button" class="qagent-web-voice-gender" data-act="voice-gender" data-gender="female" aria-label="Female voice">F</button>' +
 '<button type="button" class="qagent-web-voice-gender" data-act="voice-gender" data-gender="male" aria-label="Male voice">M</button>' +
-'<button type="button" class="qagent-web-mini" data-act="voice-wake" title="Wake word on/off" style="display:none">Wake: Off</button>' +
+'' +
 '</div>' +
 '<span class="qagent-web-voice-status" data-el="voice-status"></span>' +
 '<span class="qagent-web-chat-note-inline">Ask anything. Book a demo, request a quote, or get product guidance.</span>' +
@@ -505,11 +501,7 @@ var voiceLang = shell.querySelector('[data-el="voice-lang"]');
 if (voiceLang) {
 voiceLang.addEventListener('change', function(){
 voice.lang = voiceLang.value;
-if (window.QAgentWebVoice) {
-window.QAgentWebVoice.setLang(voice.lang);
-if (window.QAgentWebVoice.isWakeOn && window.QAgentWebVoice.isWakeOn()) { stopWakeListening(); }
-}
-if (voice.wakeArmed) { startWakeListening(); }
+if (window.QAgentWebVoice) { window.QAgentWebVoice.setLang(voice.lang); }
 });
 }
 var voiceName = shell.querySelector('[data-el="voice-name"]');
@@ -741,12 +733,6 @@ select.value = current && list.some ? (list.some(function(v) { return v.name ===
 }
 function updateVoiceUi() {
 if (!shell) { return; }
-var wake = shell.querySelector('[data-act="voice-wake"]');
-if (wake) {
-wake.textContent = 'Wake: ' + (voice.wakeArmed ? 'On' : 'Off');
-wake.title = 'Wake phrase: ' + voice.wakePhrase + ' (editable in Settings)';
-wake.classList.toggle('is-on', !!voice.wakeArmed);
-}
 var mic = shell.querySelector('[data-act="voice-dictate"]');
 if (mic) { mic.classList.toggle('is-on', !!voice.listening); }
 var lang = shell.querySelector('[data-el="voice-lang"]');
@@ -761,7 +747,6 @@ buttons[index].setAttribute('aria-pressed', on ? 'true' : 'false');
 }
 function applyVoiceConfig() {
 if (status !== "ready") {
-stopWakeListening();
 setVoiceControlsVisible(false);
 voice.ready = false;
 voiceStatus("Voice unavailable");
@@ -769,14 +754,10 @@ return;
 }
 var v = (cfg && cfg.voice) ? cfg.voice : defaultConfig().voice;
 voice.enabled = !!v.enabled;
-voice.wakeEnabled = !!v.wake_enabled;
-voice.wakePhrase = trim(v.wake_phrase) || 'hi';
-voice.wakeGreeting = trim(v.wake_greeting) || 'Hi! How can I help you?';
 voice.lang = v.default_language || 'en-IN';
 voice.gender = v.gender === 'male' ? 'male' : 'female';
 voice.readReplies = !!v.reply_enabled;
 if (!voice.enabled) {
-stopWakeListening();
 setVoiceControlsVisible(false);
 voice.ready = false;
 return;
@@ -792,54 +773,13 @@ if (V.getGender) { voice.gender = V.getGender(); }
 if (V.onVoices) { V.onVoices(function() { populateVoiceNames(V); }); }
 populateVoiceNames(V);
 updateVoiceUi();
-// Wake word disabled by default; mic button provides voice conversation.
 });
-}
-function startWakeListening() {
-if (!voice.enabled || !voice.wakeEnabled) { return; }
-ensureVoice().then(function(V) {
-if (!V || !V.canListen()) { voiceStatus('Wake needs Chrome/Edge + HTTPS'); return; }
-if (V.isWakeOn && V.isWakeOn()) { voice.wakeArmed = true; updateVoiceUi(); return; }
-voice.wakeArmed = false;
-updateVoiceUi();
-V.startWake({
-phrase: voice.wakePhrase,
-lang: voice.lang,
-onStatus: function(s) {
-if (s === 'listening') { voiceStatus('Wake word listening...'); }
-else if (s === 'woken') { voiceStatus('Wake word heard. Listening...'); }
-else { voiceStatus('Wake: ' + s); }
-},
-onWake: function() {
-voice.wakeArmed = false;
-updateVoiceUi();
-openPanel({ keepWake: true });
-setView('chat');
-voiceStatus('Wake word heard. Greeting you...');
-speakText(voice.wakeGreeting, function() { voiceRound(afterVoiceRound); });
-}
-});
-voice.wakeArmed = true;
-updateVoiceUi();
-});
-}
-function stopWakeListening() {
-ensureVoice().then(function(V) { if (V) { V.stopWake(); } });
-voice.wakeArmed = false;
-updateVoiceUi();
-if (voice.enabled) { voiceStatus(''); }
-}
-function toggleWakeMode() {
-voice.wakeEnabled = voice.wakeEnabled ? false : true;
-if (voice.wakeEnabled) { startWakeListening(); } else { stopWakeListening(); }
-updateVoiceUi();
 }
 function setVoiceGender(gender) {
 voice.gender = gender === 'male' ? 'male' : 'female';
 ensureVoice().then(function(V) { if (V) { V.setGender(voice.gender); } });
 updateVoiceUi();
 }
-function afterVoiceRound() { /* wake word disabled */ }
 function voiceRound(onDone) {
 var finished = false;
 var done = function() {
@@ -851,7 +791,6 @@ ensureVoice().then(function(V) {
 if (voice.listening && V && V.stopListening) { V.stopListening(); return; }
 if (!voice.enabled) { voiceStatus('Voice is disabled in settings'); done(); return; }
 if (!V || !V.canListen()) { voiceStatus('Voice needs Chrome/Edge on HTTPS or localhost'); done(); return; }
-if (voice.wakeArmed) { stopWakeListening(); }
 voiceStatus('Listening...');
 voice.listening = true;
 updateVoiceUi();
@@ -892,7 +831,7 @@ lang: voice.lang,
 gender: voice.gender,
 onEnd: function() {
 window.clearTimeout(guard);
-voiceStatus(voice.wakeArmed ? 'Wake word listening...' : '');
+voiceStatus('');
 done();
 }
 });
@@ -991,8 +930,7 @@ var act = node.getAttribute("data-act");
 if (!act) { return; }
 ev.preventDefault();
 if (act === "close") { closePanel(); return; }
-if (act === "voice-dictate") { voiceRound(afterVoiceRound); return; }
-if (act === "voice-wake") { toggleWakeMode(); return; }
+if (act === "voice-dictate") { voiceRound(); return; }
 if (act === "voice-gender") { setVoiceGender(node.getAttribute("data-gender")); return; }
 if (act === "tab") { setView(node.getAttribute("data-view")); return; }
 if (act === "send") { submitComposer(); return; }
@@ -1211,10 +1149,9 @@ introShowTimer = window.setTimeout(showIntro, INTRO_DELAY);
 function isOpen() {
 return !!(shell && shell.classList.contains("is-open"));
 }
-function openPanel(opts) {
+function openPanel() {
 if (!shell) { return; }
 hideIntro();
-if (!(opts && opts.keepWake) && voice.wakeArmed) { stopWakeListening(); }
 shell.classList.add("is-open");
 if (fab) { fab.style.display = "none"; }
 setView("home");
@@ -1224,7 +1161,6 @@ if (!shell) { return; }
 shell.classList.remove("is-open");
 closeLead();
 if (fab) { fab.style.display = "flex"; }
-/* wake word disabled */
 }
 function togglePanel() {
 if (isOpen()) { closePanel(); } else { openPanel(); }
@@ -1276,8 +1212,7 @@ document.addEventListener("keydown", onGlobalKey);
 document.addEventListener("visibilitychange", onVisibilityChange);
 document.addEventListener('pointerdown', function once() {
   document.removeEventListener('pointerdown', once, true);
-  /* wake word disabled */
-}, true);
+  }, true);
 loadConfig();
 scheduleIntro();
 scheduleDailyReset();

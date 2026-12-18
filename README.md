@@ -178,20 +178,16 @@ If a site has no real sitemap (or is JS-rendered SPA), add **Text/URL Knowledge 
 
 ### 5. Voice assistant (frontend + desk)
 - Voice Assistant: enabled (`voice_enabled`)
-- Wake Word: enabled (`voice_wake_enabled`)
-- Wake Phrase: `hi` (editable; `hii`/`hey` also match; any phrase/language)
-- Wake Greeting: `Hi! How can I help you?` (spoken when wake opens the assistant)
 - Default Voice Language: `en-IN` / `en-US` / `hi-IN` / `kn-IN` / `ta-IN` / `te-IN`
 - Default Voice Gender: `Female` / `Male`
 - Read Bot Replies Aloud: enabled (`voice_reply_enabled`)
 
-The widget exposes mic dictation, language/gender/browser-voice selection, reply read-aloud,
-and a Wake on/off toggle. When the widget is quiet/closed and wake is enabled, saying the
-wake phrase opens the widget, switches to Chat, greets you, listens for the request, then speaks the reply.
-Dictated text shows in the composer while you speak and is cleared as soon as it is sent.
-The desk bot (`ai_quantumberg`) uses the same editable wake settings and starts voice mode
-when the phrase is heard. Natural-sounding neural TTS is generated server-side with
-`edge_tts` and cached; if TTS is unavailable, both apps fall back to browser speech.
+The website widget exposes mic dictation, language/gender selection, and read-aloud.
+When the user taps the mic and speaks, the bot listens, sends the message, and speaks
+the reply back (voice interaction). Typed messages do not auto-play TTS.
+The desk bot (`ai_quantumberg`) uses the same voice settings and voice-mode interaction.
+Natural-sounding neural TTS is generated server-side with `edge_tts` and cached; if
+server TTS is unavailable, the frontend falls back to browser speech.
 
 ## Production Checklist
 
@@ -205,7 +201,7 @@ when the phrase is heard. Natural-sounding neural TTS is generated server-side w
 - [ ] Hard-refresh Desk/website after deploy.
 - [ ] Test: in-scope question, out-of-scope question, paraphrased question.
 - [ ] Confirm lead email/CRM notifications.
-- [ ] Test voice: mic dictation, reply read-aloud, and wake phrase (default `hi`; say `hi` or `hii`).
+- [ ] Test voice: mic dictation and voice reply (tap mic, speak, bot replies and speaks back).
 
 ## Notes / Limits
 
@@ -215,7 +211,7 @@ when the phrase is heard. Natural-sounding neural TTS is generated server-side w
 - Sitemap import only accepts same-domain URLs and skips login/admin/assets URLs.
 - Auto-sync refreshes known URL sources; it does not discover new pages unless sitemap auto-discover is enabled.
 - `Test retrieval` shows debug info to System Manager users.
-- Wake word uses the browser Speech Recognition API, so it needs Chrome/Edge on HTTPS (or localhost).
+- Voice input uses the browser Speech Recognition API, so it needs Chrome/Edge on HTTPS (or localhost) and microphone permission.
 
 ## Install / Update
 

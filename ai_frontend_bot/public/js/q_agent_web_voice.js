@@ -27,39 +27,6 @@
     if (!token || token === "None" || token === "null" || token === "undefined") { return ""; }
     return String(token);
   }
-  function norm(value) {
-    var text = String(value || "").toLowerCase();
-    try {
-      return text.replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
-    } catch (e) {
-      return text.replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
-    }
-  }
-  function collapseWord(word) { return String(word || "").replace(/(.)\1+/g, "$1"); }
-  function wakeWordMatch(token, wanted) {
-    if (token === wanted) { return true; }
-    if (collapseWord(token) === collapseWord(wanted)) { return true; }
-    if (wanted === "hi" && (token === "hey" || token === "hai" || token === "hiya" || token === "heya" || token === "heyy")) { return true; }
-    return false;
-  }
-  function phraseMatch(transcript, phrase) {
-    var text = norm(transcript);
-    var wanted = norm(phrase);
-    if (!text || !wanted) { return false; }
-    var said = text.split(" ").filter(Boolean);
-    var need = wanted.split(" ").filter(Boolean);
-    if (!said.length || !need.length) { return false; }
-    var pos = 0;
-    for (var i = 0; i < need.length; i++) {
-      var found = -1;
-      for (var j = pos; j < said.length; j++) {
-        if (wakeWordMatch(said[j], need[i])) { found = j; break; }
-      }
-      if (found < 0) { return false; }
-      pos = found + 1;
-    }
-    return true;
-  }
   function canListen() { return !!SR && window.isSecureContext === true; }
   function canSpeak() { return true; }
   function validLang(code) {
@@ -315,81 +282,6 @@
     st.listening = false;
   }
 
-  function status(opts, value) { if (opts && opts.onStatus) { opts.onStatus(value); } }
-  function scheduleWake(delay) {
-    if (!st.wakeOn || st.wakeTimer) { return; }
-    var opts = st.wakeOpts || {};
-    st.wakeTimer = window.setTimeout(function () {
-      st.wakeTimer = null;
-      if (!st.wakeOn) { return; }
-      var rec = new SR();
-      st.wakeRec = rec;
-      var phrase = norm(opts.phrase || "hi") || "hi";
-      rec.lang = opts.lang || getLang();
-      rec.continuous = true;
-      rec.interimResults = true;
-      rec.onresult = function (ev) {
-        var text = "";
-        for (var i = Math.max(0, ev.resultIndex); i < ev.results.length; i++) {
-          text += (ev.results[i][0] ? ev.results[i][0].transcript : "") + " ";
-        }
-        if (!phraseMatch(text, phrase)) { return; }
-        var heard = text;
-        st.wakeOn = false;
-        if (st.wakeTimer) { window.clearTimeout(st.wakeTimer); st.wakeTimer = null; }
-        if (rec) {
-          rec.onresult = null;
-          rec.onerror = null;
-          rec.onend = null;
-          try { rec.stop(); } catch (e) {}
-          if (st.wakeRec === rec) { st.wakeRec = null; }
-        }
-        status(opts, "woken");
-        if (opts.onWake) { opts.onWake(heard); }
-      };
-      rec.onerror = function (ev) {
-        var code = (ev && ev.error) || "error";
-        status(opts, code);
-        if (code === "not-allowed" || code === "service-not-allowed") {
-          stopWake();
-          return;
-        }
-      };
-      rec.onend = function () {
-        if (st.wakeRec === rec) { st.wakeRec = null; }
-        if (st.wakeOn && !st.wakeTimer) { scheduleWake(700); }
-      };
-      try {
-        rec.start();
-        status(opts, "listening");
-      } catch (e) {
-        status(opts, "error");
-        if (st.wakeOn) { scheduleWake(1500); }
-      }
-    }, delay || 100);
-  }
-  function startWake(opts) {
-    if (!canListen()) { status(opts, "unsupported"); return false; }
-    stopWake();
-    st.wakeOpts = opts || {};
-    st.wakeOn = true;
-    scheduleWake(100);
-    return true;
-  }
-  function stopWake() {
-    st.wakeOn = false;
-    st.wakeOpts = null;
-    if (st.wakeTimer) { window.clearTimeout(st.wakeTimer); st.wakeTimer = null; }
-    if (st.wakeRec) {
-      var rec = st.wakeRec;
-      st.wakeRec = null;
-      rec.onresult = null;
-      rec.onerror = null;
-      rec.onend = null;
-      try { rec.stop(); } catch (e) {}
-    }
-  }
-
   window.QAgentWebVoice = {
     canListen: canListen, canSpeak: canSpeak,
     langs: function () { return LANGS.slice(); },
@@ -399,7 +291,6 @@
     voicesFor: voicesFor, onVoices: onVoices, refreshVoices: refreshVoices,
     store: store,
     listen: listen, stopListening: stopListening, isListening: function () { return st.listening; },
-    speak: speak, stopSpeaking: stopSpeaking, isSpeaking: function () { return st.speaking; },
-    startWake: startWake, stopWake: stopWake, isWakeOn: function () { return st.wakeOn; }
+    speak: speak, stopSpeaking: stopSpeaking, isSpeaking: function () { return st.speaking; }
   };
 })();

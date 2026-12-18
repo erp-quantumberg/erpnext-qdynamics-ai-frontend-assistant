@@ -2,7 +2,7 @@ import json
 
 import frappe
 
-WIDGET_BUILD = "20261216c1"
+WIDGET_BUILD = "20261218a1"
 WIDGET_PATH = "/assets/ai_frontend_bot/js/q_agent_web_widget.js"
 WIDGET_CSS = "/assets/ai_frontend_bot/css/q_agent_web.css"
 WIDGET_TAILWIND_CSS = "/assets/ai_frontend_bot/css/q_agent_web_tailwind.css"

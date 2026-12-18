@@ -152,7 +152,15 @@ In **AI Frontend Bot Settings**:
 - API Key: provider key
 - Temperature (provider side): keep low (0.1–0.3 recommended)
 
-### 2. RAG / Knowledge setup
+### 2. Important links (recommended)
+- Website URL
+- Google Maps URL (shared when user asks for location/directions)
+- Booking / Appointment URL (shared when user asks to book/schedule/demo)
+- Other Important Links (one per line: `Label | URL`) for **any link type**: WhatsApp, pricing, catalog, support, social, email (`mailto:`), phone (`tel:`), etc.
+
+The bot shares relevant links when asked (location → map, booking → appointment link, etc.). It only uses links from Important Links / Business Info / Knowledge Sources (no invented links). URLs in replies are clickable.
+
+### 3. RAG / Knowledge setup
 - Knowledge Mode: `Auto`
 - Chunk Size: `900`
 - Chunk Overlap: `120`
@@ -160,7 +168,7 @@ In **AI Frontend Bot Settings**:
 - Max Retrieved Context: `12000`
 - Auto Sync Knowledge Sources: `Hourly` / `Daily`
 
-### 3. Embeddings (optional, recommended for bigger scope)
+### 4. Embeddings (optional, recommended for bigger scope)
 - Embedding Provider: `OpenAI`
 - Embedding Model: `text-embedding-3-small`
 - Embedding API Key: OpenAI key
@@ -168,7 +176,7 @@ In **AI Frontend Bot Settings**:
 
 Then click **RAG → Rebuild knowledge**.
 
-### 4. Website pages (sitemap)
+### 5. Website pages (sitemap)
 - Sitemap URL: `https://your-site.com/sitemap.xml`
 - Auto Discover Pages from Sitemap: enabled
 - Click **RAG → Import sitemap**
@@ -176,7 +184,7 @@ Then click **RAG → Rebuild knowledge**.
 
 If a site has no real sitemap (or is JS-rendered SPA), add **Text/URL Knowledge Sources** manually.
 
-### 5. Voice assistant (frontend + desk)
+### 6. Voice assistant (frontend + desk)
 - Voice Assistant: enabled (`voice_enabled`)
 - Default Voice Language: `en-IN` / `en-US` / `hi-IN` / `kn-IN` / `ta-IN` / `te-IN`
 - Default Voice Gender: `Female` / `Male`
@@ -194,12 +202,15 @@ server TTS is unavailable, the frontend falls back to browser speech.
 - [ ] Set valid chat provider/model/API key and credits.
 - [ ] Set `Enable Website Widget` = ON.
 - [ ] Fill **Business Information** with approved facts.
+- [ ] Add **Important Links** (website/map/booking/other links).
 - [ ] Add Knowledge Sources (Text/URL/Sitemap) and run **Rebuild knowledge**.
 - [ ] Configure Embedding Provider + key (or keep Off; keyword fallback still works).
 - [ ] Enable scheduler in production (`bench --site <site> enable-scheduler`).
 - [ ] Run `bench --site <site> migrate` after updates.
 - [ ] Hard-refresh Desk/website after deploy.
 - [ ] Test: in-scope question, out-of-scope question, paraphrased question.
+- [ ] Test link answers: location question returns map link; booking question returns booking link.
+- [ ] Test follow-up suggestion chips (click suggestion → answer + new suggestions).
 - [ ] Confirm lead email/CRM notifications.
 - [ ] Test voice: mic dictation and voice reply (tap mic, speak, bot replies and speaks back).
 

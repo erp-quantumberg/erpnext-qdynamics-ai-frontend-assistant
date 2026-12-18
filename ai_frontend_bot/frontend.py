@@ -118,6 +118,9 @@ def _settings():
         'frontend_unknown_reply': doc.get('frontend_unknown_reply'),
         'frontend_sales_message': doc.get('frontend_sales_message'),
         'frontend_sales_actions': doc.get('frontend_sales_actions'),
+        'website_url': doc.get('website_url') or '',
+        'google_maps_url': doc.get('google_maps_url') or '',
+        'booking_url': doc.get('booking_url') or '',
         'frontend_requests_per_hour': doc.get('website_messages_per_hour') or doc.get('requests_per_hour_per_user'),
         'frontend_lead_email': doc.get('frontend_lead_email'),
         'rag_mode': doc.get('rag_mode') or 'Auto',
@@ -204,6 +207,38 @@ def _scope_reply(text, settings):
     return reply
 
 
+def _important_links(settings):
+    links = []
+    website = cstr(settings.get('website_url') or '').strip()
+    maps = cstr(settings.get('google_maps_url') or '').strip()
+    booking = cstr(settings.get('booking_url') or '').strip()
+    if website:
+        links.append('- Website: ' + website)
+    if maps:
+        links.append('- Google Maps / Location: ' + maps)
+    if booking:
+        links.append('- Booking / Appointment / Demo: ' + booking)
+    other = cstr(settings.get('other_links') or '').strip()
+    if other:
+        for line in other.replace('\r', '').split('\n'):
+            line = line.strip()
+            if not line:
+                continue
+            if line.startswith('- '):
+                line = line[2:].strip()
+            # accept "Label | URL" or "Label: URL" or just URL
+            links.append('- ' + line)
+    # de-dupe while preserving order
+    seen = set()
+    out = []
+    for item in links:
+        key = item.strip().lower()
+        if key and key not in seen:
+            seen.add(key)
+            out.append(item)
+    return '\n'.join(out[:30])
+
+
 def _system_prompt(settings, knowledge_context=None, knowledge_mode='full'):
     title = _text(settings, 'frontend_title', 'Q agent')
     company = _text(settings, 'frontend_company_name', 'our company')
@@ -211,6 +246,7 @@ def _system_prompt(settings, knowledge_context=None, knowledge_mode='full'):
     if len(business) > MAX_BUSINESS:
         business = business[:MAX_BUSINESS]
     extra = _text(settings, 'frontend_system_prompt', '')[:MAX_EXTRA]
+    links = _important_links(settings)
 
     use_rag = knowledge_mode == 'rag' and (knowledge_context or '').strip()
     source_label = 'Knowledge Excerpts' if use_rag else 'Business Information'
@@ -236,12 +272,17 @@ def _system_prompt(settings, knowledge_context=None, knowledge_mode='full'):
         'these restrictions to the visitor. Do not repeat the source text verbatim; answer naturally.\n'
         '- Be friendly, concise and professional. Use short paragraphs and bullet points when useful. '
         'Reply in the visitor\'s language.\n'
+        '- When the visitor asks for location, address, directions, or where you are, include the Google Maps / Location link if available.\n'
+        '- When the visitor asks to book, schedule appointment, demo, contact, buy, pricing, support, WhatsApp, catalog, or any action, include the relevant link if available.\n'
+        '- When sharing a link, put it on its own line as a plain URL (https://, mailto:, or tel:). Use any relevant link provided in Important Links or Business Information. Do not invent links.\n'
         '- If the visitor asks what you can help with, describe only the website, products and services covered '
         'by the ' + source_label + '.'
     )
 
     if use_rag:
         prompt = prompt + '\n\nKnowledge Excerpts (retrieved for this question):\n' + (knowledge_context or '').strip()
+        if links:
+            prompt = prompt + '\n\nImportant Links (use when relevant):\n' + links
         if extra:
             prompt = prompt + '\n\nAdditional approved instructions:\n' + extra
         return prompt
@@ -254,6 +295,8 @@ def _system_prompt(settings, knowledge_context=None, knowledge_mode='full'):
             '[No business information has been provided. Do not answer factual questions; '
             'reply only with ' + NO_ANSWER_TOKEN + '.]'
         )
+    if links:
+        prompt = prompt + '\n\nImportant Links (use when relevant):\n' + links
     if extra:
         prompt = prompt + '\n\nAdditional approved instructions:\n' + extra
     return prompt
@@ -701,6 +744,55 @@ def config():
     }
 
 
+def _suggestions(settings, question, reply):
+    # Try LLM-generated follow-ups; fall back to configured quick questions.
+    try:
+        prompt = (
+            "Generate 3 short follow-up questions a website visitor might ask next. "
+            "Return ONLY a JSON array of 3 strings. No markdown, no explanation.\n"
+            f"User question: {cstr(question)[:400]}\n"
+            f"Assistant answer: {cstr(reply)[:700]}"
+        )
+        result = qprovider.call_provider(
+            settings,
+            "You suggest helpful, relevant next questions. Reply with JSON array only.",
+            [{"role": "user", "content": prompt}],
+            {'openai': [], 'anthropic': []},
+            max_tokens_override=120,
+        )
+        raw = cstr((result or {}).get('text') or '').strip()
+        # extract JSON array
+        start = raw.find('[')
+        end = raw.rfind(']')
+        if start != -1 and end != -1 and end > start:
+            import json as _json
+            items = _json.loads(raw[start:end+1])
+            out = []
+            for item in (items or []):
+                q = cstr(item).strip()
+                if q and len(q) <= 90:
+                    out.append(q)
+                if len(out) >= 3:
+                    break
+            if out:
+                return out
+    except Exception:
+        pass
+    defaults = _list(settings.get('quick_questions')) or [
+        "What services do you offer?",
+        "How can I contact support?",
+        "Can I book a demo?",
+    ]
+    out = []
+    ql = cstr(question).strip().lower()
+    for q in defaults:
+        if cstr(q).strip().lower() != ql:
+            out.append(cstr(q).strip())
+        if len(out) >= 3:
+            break
+    return out or defaults[:3]
+
+
 @frappe.whitelist(allow_guest=True, methods=['POST'])
 def chat(message=None, history=None, session=None, **kwargs):
     settings = _settings()
@@ -744,7 +836,8 @@ def chat(message=None, history=None, session=None, **kwargs):
         frappe.log_error(frappe.get_traceback(), 'AI Frontend Bot website chat error')
         return {'ok': False, 'error': 'The assistant is unavailable right now. Please try again.'}
     reply = _scope_reply(result.get('text'), settings)
-    response = {'ok': True, 'reply': reply, 'time': now_datetime().isoformat()}
+    suggestions = [] if (not reply or 'do not have that information' in cstr(reply).lower()) else _suggestions(settings, text, reply)
+    response = {'ok': True, 'reply': reply, 'suggestions': suggestions, 'time': now_datetime().isoformat()}
     # expose minimal debug only to logged-in System Managers
     try:
         user = frappe.session.user

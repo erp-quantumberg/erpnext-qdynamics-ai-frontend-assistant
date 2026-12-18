@@ -2,7 +2,7 @@
 if (window.top !== window.self) { return; }
 if (window.__QAGENT_WEB_WIDGET__) { return; }
 window.__QAGENT_WEB_WIDGET__ = true;
-var BUILD = "20261216c1";
+var BUILD = "20261218a1";
 var BASE = "/assets/ai_frontend_bot";
 var CSS_URL = BASE + "/css/q_agent_web.css";
 var TAILWIND_CSS_URL = BASE + "/css/q_agent_web_tailwind.css";
@@ -371,10 +371,19 @@ if (low.indexOf(words[index]) >= 0) { return true; }
 }
 return false;
 }
+function linkifyHtml(text) {
+return String(text || '').replace(/((?:https?:\/\/|mailto:|tel:)[^\s<]+)/g, function(url) {
+var clean = url.replace(/[),.\]]+$/g, '');
+var tail = url.slice(clean.length);
+var href = clean;
+return '<a href="' + href + '" target="_blank" rel="noopener noreferrer">' + clean + '</a>' + tail;
+});
+}
 function replyInline(text) {
 var out = text;
 out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
 out = out.replace(/`([^`]+)`/g, "<code>$1</code>");
+out = linkifyHtml(out);
 return out;
 }
 function replyHtml(text) {
@@ -611,6 +620,16 @@ html += '<div class="qagent-web-msg' + (item.error ? " is-error" : "") + '">' + 
 }
 if (sending) {
 html += '<div class="qagent-web-msg">' + botImage(28, "qagent-web-msg-avatar") + '<div class="qagent-web-msg-main"><div class="qagent-web-bubble qagent-web-typing"><i></i><i></i><i></i></div></div></div>';
+} else {
+var last = conv.messages.length ? conv.messages[conv.messages.length - 1] : null;
+if (last && last.role === 'assistant' && !last.error && last.suggestions && last.suggestions.length) {
+html += '<div class="qagent-web-suggest">';
+var si;
+for (si = 0; si < last.suggestions.length && si < 3; si++) {
+html += '<button type="button" class="qagent-web-suggest-btn qagent-shadow-sm" data-act="quick" data-text="' + escapeHtml(last.suggestions[si]) + '">' + escapeHtml(last.suggestions[si]) + '</button>';
+}
+html += '</div>';
+}
 }
 if (conv.sales && !conv.salesShown) { conv.salesShown = 1; }
 if (conv.sales) {
@@ -873,10 +892,19 @@ error: 1
 });
 if (onDone) { onDone(); onDone = null; }
 } else {
+var sug = [];
+if (res.suggestions && res.suggestions.length) {
+var si;
+for (si = 0; si < res.suggestions.length && si < 3; si++) {
+var sv = trim(res.suggestions[si]);
+if (sv) { sug.push(sv); }
+}
+}
 conv.messages.push({
 role: "assistant",
 text: res.reply,
-time: res.time || new Date().toISOString()
+time: res.time || new Date().toISOString(),
+suggestions: sug
 });
 if (voiceMode) { speakReply(res.reply, onDone); } else if (onDone) { onDone(); onDone = null; }
 }

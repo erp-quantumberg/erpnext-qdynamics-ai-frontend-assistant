@@ -46,7 +46,12 @@
   "rag_max_pages",
   "rag_auto_discover_pages",
   "rag_sitemap_url",
-  "rag_auto_sync"
+  "rag_auto_sync",
+  "links_section",
+  "website_url",
+  "google_maps_url",
+  "booking_url",
+  "other_links"
  ],
  "fields": [
   {
@@ -310,6 +315,35 @@
    "fieldtype": "Select",
    "label": "Default Voice Gender",
    "options": "Female\nMale"
+  },
+  {
+   "fieldname": "links_section",
+   "fieldtype": "Section Break",
+   "label": "Important Links"
+  },
+  {
+   "fieldname": "website_url",
+   "fieldtype": "Data",
+   "label": "Website URL",
+   "description": "Main website URL (https://...)"
+  },
+  {
+   "fieldname": "google_maps_url",
+   "fieldtype": "Data",
+   "label": "Google Maps URL",
+   "description": "Location/map link to share when user asks for address/directions."
+  },
+  {
+   "fieldname": "booking_url",
+   "fieldtype": "Data",
+   "label": "Booking / Appointment URL",
+   "description": "Booking, appointment, demo, or contact link to share when relevant."
+  },
+  {
+   "fieldname": "other_links",
+   "fieldtype": "Small Text",
+   "label": "Other Important Links",
+   "description": "One per line: Label | URL (example: WhatsApp | https://wa.me/..., Pricing | https://...). The bot can share these when relevant."
   }
  ],
  "index_web_pages_for_search": 0,

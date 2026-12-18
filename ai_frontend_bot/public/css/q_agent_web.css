@@ -1540,3 +1540,34 @@
 	cursor:pointer;padding:0;flex-shrink:0;
 }
 .qagent-web-voice-gender.is-on{background:#7357ff;color:#fff;border-color:#7357ff;}
+
+/* Suggested follow-up questions */
+.qagent-web-suggest{
+	display:flex;flex-wrap:wrap;gap:8px;
+	margin:2px 0 6px 38px;
+}
+.qagent-web-suggest-btn{
+	border:1px solid rgba(69,61,137,.18);
+	background:var(--qg-card);
+	color:var(--qg-text);
+	border-radius:999px;
+	padding:7px 12px;
+	font-size:12px;
+	line-height:1.35;
+	cursor:pointer;
+	text-align:left;
+	transition:transform .16s ease,border-color .16s ease,color .16s ease,box-shadow .16s ease;
+}
+.qagent-web-suggest-btn:hover{
+	transform:translateY(-1px);
+	border-color:var(--qg2);
+	color:var(--qg2);
+	box-shadow:0 6px 14px rgba(200,73,154,.10);
+}
+@media (max-width: 480px){
+	.qagent-web-suggest{margin-left:0;}
+	.qagent-web-suggest-btn{font-size:11.5px;padding:7px 10px;}
+}
+
+.qagent-web-bubble a{color:#5b4bdb;text-decoration:underline;word-break:break-word;}
+.qagent-web-msg.is-user .qagent-web-bubble a{color:#fff;}

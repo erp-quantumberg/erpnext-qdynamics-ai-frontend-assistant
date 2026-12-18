@@ -60,11 +60,30 @@
   st.gender = store("qagent_web_voice_gender") || "female";
   st.voiceName = store("qagent_web_voice_name") || "";
 
+  // Re-entrancy guard: a listener may call voicesFor() while we are notifying.
+  // Without this, refreshVoices -> listener -> voicesFor -> refreshVoices
+  // recurses until "Maximum call stack size exceeded".
+  var notifying = false;
   function refreshVoices() {
     if (!synth || !synth.getVoices) { return st.voices; }
     var list = synth.getVoices() || [];
     if (list.length) { st.voices = list; }
-    for (var i = 0; i < st.voiceFns.length; i++) { st.voiceFns[i](st.voices); }
+    if (!notifying) {
+      notifying = true;
+      try {
+        for (var i = 0; i < st.voiceFns.length; i++) { st.voiceFns[i](st.voices); }
+      } finally {
+        notifying = false;
+      }
+    }
+    return st.voices;
+  }
+  // Read the cached list WITHOUT notifying listeners. Safe to call from inside
+  // a listener (used by voicesFor).
+  function readVoices() {
+    if (!synth || !synth.getVoices) { return st.voices; }
+    var list = synth.getVoices() || [];
+    if (list.length) { st.voices = list; }
     return st.voices;
   }
   function onVoices(fn) {
@@ -85,7 +104,7 @@
     return [];
   }
   function voicesFor(lang) {
-    var list = refreshVoices();
+    var list = readVoices();
     var code = String(lang || getLang()).toLowerCase().replace(/_/g, "-");
     var base = code.split("-")[0];
     var names = aliases(base);

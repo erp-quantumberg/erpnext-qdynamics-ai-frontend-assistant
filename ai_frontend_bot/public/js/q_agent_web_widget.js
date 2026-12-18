@@ -2,10 +2,11 @@
 if (window.top !== window.self) { return; }
 if (window.__QAGENT_WEB_WIDGET__) { return; }
 window.__QAGENT_WEB_WIDGET__ = true;
-var BUILD = "20261215a2";
+var BUILD = "20261216b3";
 var BASE = "/assets/ai_frontend_bot";
 var CSS_URL = BASE + "/css/q_agent_web.css";
 var TAILWIND_CSS_URL = BASE + "/css/q_agent_web_tailwind.css";
+var VOICE_URL = BASE + "/js/q_agent_web_voice.js";
 var BOT_URL = BASE + "/images/qbot.gif";
 var logoUrl = BOT_URL;
 var API_URL = "/api/method/";
@@ -19,6 +20,7 @@ var fab = null;
 var view = "home";
 var sending = false;
 var submitting = false;
+var voice = { ready:false, enabled:true, listening:false, wakeEnabled:false, wakeArmed:false, wakePhrase:'hi', wakeGreeting:'Hi! How can I help you?', lang:'en-IN', gender:'female', readReplies:true };
 var intro = null;
 var introShown = false;
 var introShowTimer = null;
@@ -75,6 +77,7 @@ resetStoredHistory();
 function onVisibilityChange() {
 if (document.hidden) { return; }
 checkDailyReset();
+/* wake word disabled */
 }
 function csrfToken() {
 var f = window.frappe || {};
@@ -130,6 +133,25 @@ tailwindLink.rel = "stylesheet";
 tailwindLink.href = TAILWIND_CSS_URL + "?v=" + BUILD;
 document.head.appendChild(tailwindLink);
 }
+function ensureVoice() {
+return new Promise(function(resolve) {
+if (window.QAgentWebVoice) { resolve(window.QAgentWebVoice); return; }
+var s = document.getElementById('qagent-web-voice-js');
+if (s) {
+s.addEventListener('load', function(){ resolve(window.QAgentWebVoice || null); });
+s.addEventListener('error', function(){ resolve(null); });
+if (window.QAgentWebVoice) resolve(window.QAgentWebVoice);
+return;
+}
+s = document.createElement('script');
+s.id = 'qagent-web-voice-js';
+s.src = VOICE_URL + '?v=' + BUILD;
+s.defer = true;
+s.onload = function(){ resolve(window.QAgentWebVoice || null); };
+s.onerror = function(){ resolve(null); };
+document.head.appendChild(s);
+});
+}
 function textValue(value, fallback) {
 var text = trim(value);
 return text ? text : fallback;
@@ -174,12 +196,14 @@ sales_actions: [
 "Request Pricing Guidance",
 "Request Product/Feature guidance"
 ],
-whatsapp: false
+whatsapp: false,
+voice: { enabled: 1, wake_enabled: 0, wake_phrase: "hi", wake_greeting: "Hi! How can I help you?", default_language: "en-IN", gender: "female", reply_enabled: 1 }
 };
 }
 function normalizeConfig(raw) {
 var base = defaultConfig();
 if (!raw || typeof raw !== "object") { return base; }
+var v = raw.voice && typeof raw.voice === 'object' ? raw.voice : {};
 return {
 title: textValue(raw.title, base.title),
 company: textValue(raw.company, base.company),
@@ -190,7 +214,16 @@ home_points: listValue(raw.home_points, base.home_points),
 quick_questions: listValue(raw.quick_questions, base.quick_questions),
 sales_message: textValue(raw.sales_message, base.sales_message),
 sales_actions: listValue(raw.sales_actions, base.sales_actions),
-whatsapp: !!raw.whatsapp
+whatsapp: !!raw.whatsapp,
+voice: {
+enabled: v.enabled === 0 || v.enabled === false ? 0 : 1,
+wake_enabled: v.wake_enabled ? 1 : 0,
+wake_phrase: textValue(v.wake_phrase, base.voice.wake_phrase),
+wake_greeting: textValue(v.wake_greeting, base.voice.wake_greeting),
+default_language: textValue(v.default_language, base.voice.default_language),
+gender: String(v.gender || base.voice.gender) === 'male' ? 'male' : 'female',
+reply_enabled: v.reply_enabled === 0 || v.reply_enabled === false ? 0 : 1
+}
 };
 }
 function loadState() {
@@ -333,8 +366,9 @@ if (days === 1) { return "Yesterday"; }
 return date.toLocaleDateString();
 }
 function salesWanted(text) {
-var low = String(text == null ? "" : text).toLowerCase();
-var words = ["price", "pricing", "cost", "quote", "sales", "demo", "buy", "purchase", "plan", "contact", "discount", "proposal", "license", "subscription", "trial"];
+var low = String(text == null ? "" : text).toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+if (!low || low === "hi" || low === "hii" || low === "hey" || low === "hello") { return false; }
+var words = ["price", "pricing", "cost", "quote", "sales", "demo", "buy", "purchase", "plan", "contact sales", "discount", "proposal", "license", "subscription", "trial", "book a demo", "talk to sales"];
 var index;
 for (index = 0; index < words.length; index++) {
 if (low.indexOf(words[index]) >= 0) { return true; }
@@ -382,10 +416,10 @@ return '<img class="' + className + '" src="' + BOT_URL + "?v=" + BUILD + '" wid
 function heroImage(size, className) {
 return '<img class="' + className + '" src="' + logoUrl + "?v=" + BUILD + '" width="' + size + '" height="' + size + '" alt="" aria-hidden="true" decoding="async">';
 }
-function salesCardHtml() {
+function salesCardHtml(compact) {
 var actions = cfg.sales_actions;
-var html = '<div class="qagent-web-sales qagent-shadow">';
-html += '<p>' + escapeHtml(cfg.sales_message) + '</p>';
+var html = '<div class="qagent-web-sales qagent-shadow' + (compact ? ' is-compact' : '') + '">';
+html += '<p class="qagent-web-sales-label">' + escapeHtml(cfg.sales_message) + '</p>';
 html += '<div class="qagent-web-sales-actions">';
 var index;
 for (index = 0; index < actions.length; index++) {
@@ -435,12 +469,27 @@ botImage(38, "qagent-web-brand-img") +
 '<div class="qagent-web-thread" data-el="thread"></div>' +
 '<div class="qagent-web-composer qagent-relative">' +
 '<div class="qagent-web-composer-row">' +
+'<button type="button" class="qagent-web-mic qagent-shadow-sm" data-act="voice-dictate" aria-label="Speak message" title="Speak message">' +
+'<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>' +
+'</button>' +
 '<textarea class="qagent-web-input qagent-shadow-sm" rows="1" maxlength="2000" placeholder="Type your message..." aria-label="Message"></textarea>' +
 '<button type="button" class="qagent-web-send qagent-shadow" data-act="send" aria-label="Send">' +
 '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l16-8-6 16-3-6-7-2z"/></svg>' +
 '</button>' +
 '</div>' +
-'<div class="qagent-web-chat-note" role="note"><span class="qagent-web-chat-note-dot" aria-hidden="true"></span><span class="qagent-web-chat-note-copy"><strong class="qagent-web-chat-note-title">Ask anything.</strong><span class="qagent-web-chat-note-text">Book a demo, request a quote, or get product guidance.</span></span></div>' +
+'<div class="qagent-web-voice-bar" data-el="voice-bar">' +
+'<div class="qagent-web-voice-actions">' +
+'<select class="qagent-web-voice-lang" data-el="voice-lang" aria-label="Voice language">' +
+'<option value="en-IN">English (India)</option><option value="en-US">English (US)</option><option value="hi-IN">Hindi</option><option value="kn-IN">Kannada</option><option value="ta-IN">Tamil</option><option value="te-IN">Telugu</option>' +
+'</select>' +
+'<select class="qagent-web-voice-name" data-el="voice-name" aria-label="Browser voice" style="display:none"><option value="">Browser voice</option></select>' +
+'<button type="button" class="qagent-web-voice-gender" data-act="voice-gender" data-gender="female" aria-label="Female voice">F</button>' +
+'<button type="button" class="qagent-web-voice-gender" data-act="voice-gender" data-gender="male" aria-label="Male voice">M</button>' +
+'<button type="button" class="qagent-web-mini" data-act="voice-wake" title="Wake word on/off" style="display:none">Wake: Off</button>' +
+'</div>' +
+'<span class="qagent-web-voice-status" data-el="voice-status"></span>' +
+'<span class="qagent-web-chat-note-inline">Ask anything. Book a demo, request a quote, or get product guidance.</span>' +
+'</div>' +
 '</div>' +
 '</div>' +
 '<div class="qagent-web-view qagent-relative qagent-isolate" data-view="history"><div class="qagent-web-history" data-el="history"></div></div>' +
@@ -452,6 +501,23 @@ shell.addEventListener("keydown", onShellKey);
 var input = shell.querySelector(".qagent-web-input");
 input.addEventListener("keydown", onInputKey);
 input.addEventListener("input", autoGrow);
+var voiceLang = shell.querySelector('[data-el="voice-lang"]');
+if (voiceLang) {
+voiceLang.addEventListener('change', function(){
+voice.lang = voiceLang.value;
+if (window.QAgentWebVoice) {
+window.QAgentWebVoice.setLang(voice.lang);
+if (window.QAgentWebVoice.isWakeOn && window.QAgentWebVoice.isWakeOn()) { stopWakeListening(); }
+}
+if (voice.wakeArmed) { startWakeListening(); }
+});
+}
+var voiceName = shell.querySelector('[data-el="voice-name"]');
+if (voiceName) {
+voiceName.addEventListener('change', function(){
+if (window.QAgentWebVoice) { window.QAgentWebVoice.setVoiceName(voiceName.value); }
+});
+}
 }
 function applyBrand() {
 if (!shell) { return; }
@@ -529,7 +595,7 @@ html += '<button type="button" class="qagent-web-chip qagent-shadow-sm" data-act
 }
 html += '</div></div>';
 }
-html += '<div class="qagent-web-quick">' + salesCardHtml() + '</div>';
+html += '<div class="qagent-web-quick">' + salesCardHtml(true) + '</div>';
 host.innerHTML = html;
 }
 function renderChat() {
@@ -554,8 +620,9 @@ html += '<div class="qagent-web-msg' + (item.error ? " is-error" : "") + '">' + 
 if (sending) {
 html += '<div class="qagent-web-msg">' + botImage(28, "qagent-web-msg-avatar") + '<div class="qagent-web-msg-main"><div class="qagent-web-bubble qagent-web-typing"><i></i><i></i><i></i></div></div></div>';
 }
+if (conv.sales && !conv.salesShown) { conv.salesShown = 1; }
 if (conv.sales) {
-html += salesCardHtml();
+html += salesCardHtml(true);
 }
 thread.innerHTML = html;
 thread.scrollTop = thread.scrollHeight;
@@ -646,9 +713,200 @@ if (height > 120) { height = 120; }
 if (height < 44) { height = 44; }
 input.style.height = height + "px";
 }
-function sendMessage(text) {
+function voiceStatus(text) {
+var n = shell ? shell.querySelector('[data-el="voice-status"]') : null;
+if (n) { n.textContent = text || ''; }
+}
+function setVoiceControlsVisible(show) {
+if (!shell) { return; }
+var bar = shell.querySelector('[data-el="voice-bar"]');
+var mic = shell.querySelector('[data-act="voice-dictate"]');
+if (bar) { bar.style.display = show ? 'flex' : 'none'; }
+if (mic) { mic.style.display = show ? 'inline-flex' : 'none'; }
+if (!show) { voiceStatus('Voice disabled'); }
+}
+function populateVoiceNames(V) {
+if (!shell || !V || !V.voicesFor) { return; }
+var select = shell.querySelector('[data-el="voice-name"]');
+if (!select) { return; }
+var list = V.voicesFor(voice.lang) || [];
+var current = V.getVoiceName ? V.getVoiceName() : '';
+var html = '<option value="">Browser voice</option>';
+var index;
+for (index = 0; index < list.length; index++) {
+html += '<option value="' + escapeHtml(list[index].name) + '">' + escapeHtml(list[index].name) + '</option>';
+}
+select.innerHTML = html;
+select.value = current && list.some ? (list.some(function(v) { return v.name === current; }) ? current : '') : '';
+}
+function updateVoiceUi() {
+if (!shell) { return; }
+var wake = shell.querySelector('[data-act="voice-wake"]');
+if (wake) {
+wake.textContent = 'Wake: ' + (voice.wakeArmed ? 'On' : 'Off');
+wake.title = 'Wake phrase: ' + voice.wakePhrase + ' (editable in Settings)';
+wake.classList.toggle('is-on', !!voice.wakeArmed);
+}
+var mic = shell.querySelector('[data-act="voice-dictate"]');
+if (mic) { mic.classList.toggle('is-on', !!voice.listening); }
+var lang = shell.querySelector('[data-el="voice-lang"]');
+if (lang) { lang.value = voice.lang || 'en-IN'; }
+var buttons = shell.querySelectorAll('[data-act="voice-gender"]');
+var index;
+for (index = 0; index < buttons.length; index++) {
+var on = buttons[index].getAttribute('data-gender') === voice.gender;
+buttons[index].classList.toggle('is-on', on);
+buttons[index].setAttribute('aria-pressed', on ? 'true' : 'false');
+}
+}
+function applyVoiceConfig() {
+if (status !== "ready") {
+stopWakeListening();
+setVoiceControlsVisible(false);
+voice.ready = false;
+voiceStatus("Voice unavailable");
+return;
+}
+var v = (cfg && cfg.voice) ? cfg.voice : defaultConfig().voice;
+voice.enabled = !!v.enabled;
+voice.wakeEnabled = !!v.wake_enabled;
+voice.wakePhrase = trim(v.wake_phrase) || 'hi';
+voice.wakeGreeting = trim(v.wake_greeting) || 'Hi! How can I help you?';
+voice.lang = v.default_language || 'en-IN';
+voice.gender = v.gender === 'male' ? 'male' : 'female';
+voice.readReplies = !!v.reply_enabled;
+if (!voice.enabled) {
+stopWakeListening();
+setVoiceControlsVisible(false);
+voice.ready = false;
+return;
+}
+setVoiceControlsVisible(true);
+ensureVoice().then(function(V) {
+voice.ready = !!V;
+if (!V) { voiceStatus('Voice unavailable'); return; }
+if (V.setDefaultLang) { V.setDefaultLang(voice.lang); }
+if (V.setDefaultGender) { V.setDefaultGender(voice.gender); }
+if (V.getLang) { voice.lang = V.getLang(); }
+if (V.getGender) { voice.gender = V.getGender(); }
+if (V.onVoices) { V.onVoices(function() { populateVoiceNames(V); }); }
+populateVoiceNames(V);
+updateVoiceUi();
+// Wake word disabled by default; mic button provides voice conversation.
+});
+}
+function startWakeListening() {
+if (!voice.enabled || !voice.wakeEnabled) { return; }
+ensureVoice().then(function(V) {
+if (!V || !V.canListen()) { voiceStatus('Wake needs Chrome/Edge + HTTPS'); return; }
+if (V.isWakeOn && V.isWakeOn()) { voice.wakeArmed = true; updateVoiceUi(); return; }
+voice.wakeArmed = false;
+updateVoiceUi();
+V.startWake({
+phrase: voice.wakePhrase,
+lang: voice.lang,
+onStatus: function(s) {
+if (s === 'listening') { voiceStatus('Wake word listening...'); }
+else if (s === 'woken') { voiceStatus('Wake word heard. Listening...'); }
+else { voiceStatus('Wake: ' + s); }
+},
+onWake: function() {
+voice.wakeArmed = false;
+updateVoiceUi();
+openPanel({ keepWake: true });
+setView('chat');
+voiceStatus('Wake word heard. Greeting you...');
+speakText(voice.wakeGreeting, function() { voiceRound(afterVoiceRound); });
+}
+});
+voice.wakeArmed = true;
+updateVoiceUi();
+});
+}
+function stopWakeListening() {
+ensureVoice().then(function(V) { if (V) { V.stopWake(); } });
+voice.wakeArmed = false;
+updateVoiceUi();
+if (voice.enabled) { voiceStatus(''); }
+}
+function toggleWakeMode() {
+voice.wakeEnabled = voice.wakeEnabled ? false : true;
+if (voice.wakeEnabled) { startWakeListening(); } else { stopWakeListening(); }
+updateVoiceUi();
+}
+function setVoiceGender(gender) {
+voice.gender = gender === 'male' ? 'male' : 'female';
+ensureVoice().then(function(V) { if (V) { V.setGender(voice.gender); } });
+updateVoiceUi();
+}
+function afterVoiceRound() { /* wake word disabled */ }
+function voiceRound(onDone) {
+var finished = false;
+var done = function() {
+if (finished) { return; }
+finished = true;
+if (onDone) { onDone(); }
+};
+ensureVoice().then(function(V) {
+if (voice.listening && V && V.stopListening) { V.stopListening(); return; }
+if (!voice.enabled) { voiceStatus('Voice is disabled in settings'); done(); return; }
+if (!V || !V.canListen()) { voiceStatus('Voice needs Chrome/Edge on HTTPS or localhost'); done(); return; }
+if (voice.wakeArmed) { stopWakeListening(); }
+voiceStatus('Listening...');
+voice.listening = true;
+updateVoiceUi();
+var started = V.listen({
+lang: voice.lang,
+onInterim: function(text) {
+var input = shell ? shell.querySelector('.qagent-web-input') : null;
+if (input) { input.value = text; autoGrow(); }
+},
+onEnd: function(text) {
+voice.listening = false;
+updateVoiceUi();
+var input = shell ? shell.querySelector('.qagent-web-input') : null;
+if (input) { input.value = ''; autoGrow(); }
+if (!text) { voiceStatus('No voice heard. Tap mic and try again.'); done(); return; }
+voiceStatus('Sending...');
+if (!sendMessage(text, done, { voice: true })) { done(); }
+}
+});
+if (!started) { voice.listening = false; updateVoiceUi(); voiceStatus('Microphone could not start'); done(); }
+});
+}
+function speakText(text, onDone) {
+var finished = false;
+var done = function() {
+if (finished) { return; }
+finished = true;
+if (onDone) { onDone(); }
+};
+if (!voice.enabled || !voice.ready || !text) { done(); return; }
+ensureVoice().then(function(V) {
+if (!V) { done(); return; }
+voiceStatus('Speaking...');
+var guard = window.setTimeout(done, 15000);
+try {
+V.speak(text, {
+lang: voice.lang,
+gender: voice.gender,
+onEnd: function() {
+window.clearTimeout(guard);
+voiceStatus(voice.wakeArmed ? 'Wake word listening...' : '');
+done();
+}
+});
+} catch (e) { window.clearTimeout(guard); voiceStatus('Voice unavailable'); done(); }
+});
+}
+function speakReply(text, onDone) {
+if (!voice.readReplies) { if (onDone) { onDone(); } return; }
+speakText(text, onDone);
+}
+function sendMessage(text, onDone, opts) {
 var message = trim(text);
-if (!message || sending || status !== "ready") { return; }
+var voiceMode = !!(opts && opts.voice);
+if (!message || sending || status !== "ready") { return false; }
 var conv = ensureConversation();
 if (!conv.messages.length) { conv.title = titleFrom(message); }
 var history = [];
@@ -674,13 +932,14 @@ text: res && res.error ? res.error : "Something went wrong. Please try again.",
 time: new Date().toISOString(),
 error: 1
 });
+if (onDone) { onDone(); onDone = null; }
 } else {
 conv.messages.push({
 role: "assistant",
 text: res.reply,
 time: res.time || new Date().toISOString()
 });
-if (salesWanted(res.reply)) { conv.sales = 1; }
+if (voiceMode) { speakReply(res.reply, onDone); } else if (onDone) { onDone(); onDone = null; }
 }
 conv.updated = Date.now();
 saveState();
@@ -695,12 +954,14 @@ text: "Something went wrong. Please try again.",
 time: new Date().toISOString(),
 error: 1
 });
+if (onDone) { onDone(); onDone = null; }
 conv.updated = Date.now();
 saveState();
 renderHome();
 renderHistory();
 renderChat();
 });
+return true;
 }
 function submitComposer() {
 var input = shell ? shell.querySelector(".qagent-web-input") : null;
@@ -730,6 +991,9 @@ var act = node.getAttribute("data-act");
 if (!act) { return; }
 ev.preventDefault();
 if (act === "close") { closePanel(); return; }
+if (act === "voice-dictate") { voiceRound(afterVoiceRound); return; }
+if (act === "voice-wake") { toggleWakeMode(); return; }
+if (act === "voice-gender") { setVoiceGender(node.getAttribute("data-gender")); return; }
 if (act === "tab") { setView(node.getAttribute("data-view")); return; }
 if (act === "send") { submitComposer(); return; }
 if (act === "new-chat") {
@@ -947,9 +1211,10 @@ introShowTimer = window.setTimeout(showIntro, INTRO_DELAY);
 function isOpen() {
 return !!(shell && shell.classList.contains("is-open"));
 }
-function openPanel() {
+function openPanel(opts) {
 if (!shell) { return; }
 hideIntro();
+if (!(opts && opts.keepWake) && voice.wakeArmed) { stopWakeListening(); }
 shell.classList.add("is-open");
 if (fab) { fab.style.display = "none"; }
 setView("home");
@@ -959,6 +1224,7 @@ if (!shell) { return; }
 shell.classList.remove("is-open");
 closeLead();
 if (fab) { fab.style.display = "flex"; }
+/* wake word disabled */
 }
 function togglePanel() {
 if (isOpen()) { closePanel(); } else { openPanel(); }
@@ -985,12 +1251,14 @@ cfg = normalizeConfig(null);
 }
 logoUrl = cfg.logo || BOT_URL;
 applyBrand();
+applyVoiceConfig();
 renderAll();
 }, function() {
 status = "disabled";
 cfg = normalizeConfig(null);
 logoUrl = cfg.logo || BOT_URL;
 applyBrand();
+applyVoiceConfig();
 renderAll();
 });
 }
@@ -1006,6 +1274,10 @@ applyBrand();
 renderAll();
 document.addEventListener("keydown", onGlobalKey);
 document.addEventListener("visibilitychange", onVisibilityChange);
+document.addEventListener('pointerdown', function once() {
+  document.removeEventListener('pointerdown', once, true);
+  /* wake word disabled */
+}, true);
 loadConfig();
 scheduleIntro();
 scheduleDailyReset();

@@ -4,11 +4,18 @@ import math
 import re
 
 import frappe
+import requests
 from frappe.utils import cstr, now_datetime
 
-# RAG v1: no external vector DB. Chunks are stored in Frappe/MariaDB.
-# Retrieval uses lightweight lexical scoring (BM25-like) over chunks.
-# When knowledge is small, Auto mode keeps using full Business Information.
+# RAG: chunks stored in Frappe/MariaDB (no external vector DB).
+# Retrieval is hybrid when embeddings are enabled:
+# - lexical scoring (keyword/BM25-like) always available
+# - semantic cosine similarity over stored chunk embeddings (optional)
+# If embeddings are off/unavailable, existing lexical flow continues to work.
+
+DEFAULT_EMBEDDING_PROVIDER = 'Off'
+DEFAULT_OPENAI_EMBED_MODEL = 'text-embedding-3-small'
+DEFAULT_GEMINI_EMBED_MODEL = 'gemini-embedding-001'
 
 DEFAULT_CHUNK_SIZE = 900      # chars (~225 tokens)
 DEFAULT_CHUNK_OVERLAP = 120   # chars
@@ -69,6 +76,144 @@ def _tokens(text):
 
 def _hash(text):
     return hashlib.sha256(cstr(text).encode('utf-8')).hexdigest()[:16]
+
+def _safe_int(value, default=0):
+    try:
+        return int(value)
+    except Exception:
+        return default
+
+
+def _json_loads(value, default=None):
+    if default is None:
+        default = []
+    if isinstance(value, (list, dict)):
+        return value
+    raw = cstr(value).strip()
+    if not raw:
+        return default
+    try:
+        return json.loads(raw)
+    except Exception:
+        return default
+
+
+def _cosine(a, b):
+    if not a or not b or len(a) != len(b):
+        return 0.0
+    dot = 0.0
+    na = 0.0
+    nb = 0.0
+    for i in range(len(a)):
+        av = float(a[i] or 0.0)
+        bv = float(b[i] or 0.0)
+        dot += av * bv
+        na += av * av
+        nb += bv * bv
+    if na <= 0 or nb <= 0:
+        return 0.0
+    return dot / (math.sqrt(na) * math.sqrt(nb))
+
+
+def _get_embedding_settings(settings):
+    provider = cstr((settings or {}).get('rag_embedding_provider') or DEFAULT_EMBEDDING_PROVIDER).strip() or DEFAULT_EMBEDDING_PROVIDER
+    if provider.lower() == 'off':
+        return {'enabled': False, 'provider': 'Off'}
+    model = cstr((settings or {}).get('rag_embedding_model') or '').strip()
+    if not model:
+        model = DEFAULT_OPENAI_EMBED_MODEL if provider == 'OpenAI' else (DEFAULT_GEMINI_EMBED_MODEL if provider == 'Gemini' else DEFAULT_OPENAI_EMBED_MODEL)
+    base_url = cstr((settings or {}).get('rag_embedding_base_url') or '').strip().rstrip('/')
+    api_key = cstr((settings or {}).get('rag_embedding_api_key') or '').strip()
+    # fallback to main key for matching providers
+    if not api_key:
+        main_provider = cstr((settings or {}).get('provider') or '').strip()
+        main_key = cstr((settings or {}).get('api_key') or '').strip()
+        if main_key and (provider == main_provider or (provider == 'Gemini' and main_provider == 'Google Gemini') or (provider == 'OpenAI' and main_provider == 'OpenAI')):
+            api_key = main_key
+    # default base URLs
+    if not base_url:
+        if provider == 'OpenAI':
+            base_url = 'https://api.openai.com/v1'
+        elif provider == 'Gemini':
+            base_url = 'https://generativelanguage.googleapis.com/v1beta'
+        elif provider == 'OpenAI Compatible':
+            base_url = cstr((settings or {}).get('base_url') or '').strip().rstrip('/')
+    return {
+        'enabled': bool(provider and provider != 'Off' and model and base_url),
+        'provider': provider,
+        'model': model,
+        'base_url': base_url,
+        'api_key': api_key,
+    }
+
+
+def _embed_openai(texts, cfg):
+    url = cfg['base_url'].rstrip('/') + '/embeddings'
+    headers = {'Content-Type': 'application/json'}
+    if cfg.get('api_key'):
+        headers['Authorization'] = 'Bearer ' + cfg['api_key']
+    resp = requests.post(url, headers=headers, json={'model': cfg['model'], 'input': texts}, timeout=45)
+    if resp.status_code >= 400:
+        raise Exception(f'Embedding API error {resp.status_code}: {resp.text[:300]}')
+    data = resp.json() or {}
+    rows = data.get('data') or []
+    rows = sorted(rows, key=lambda x: x.get('index', 0))
+    vectors = []
+    for row in rows:
+        emb = row.get('embedding') or []
+        vectors.append([float(v) for v in emb])
+    return vectors
+
+
+def _embed_gemini(texts, cfg):
+    # Gemini embedContent (batch one by one for compatibility)
+    model = cfg['model']
+    if not model.startswith('models/'):
+        model_path = 'models/' + model
+    else:
+        model_path = model
+    base = cfg['base_url'].rstrip('/')
+    url = base + f'/{model_path}:embedContent'
+    headers = {'Content-Type': 'application/json'}
+    params = {}
+    if cfg.get('api_key'):
+        # Gemini supports key param; also safe in header for some gateways
+        params['key'] = cfg['api_key']
+    vectors = []
+    for text in texts:
+        payload = {
+            'model': model_path,
+            'content': {'parts': [{'text': text}]}
+        }
+        resp = requests.post(url, headers=headers, params=params, json=payload, timeout=45)
+        if resp.status_code >= 400:
+            raise Exception(f'Gemini embedding error {resp.status_code}: {resp.text[:300]}')
+        data = resp.json() or {}
+        emb = ((data.get('embedding') or {}).get('values')) or []
+        vectors.append([float(v) for v in emb])
+    return vectors
+
+
+def get_embeddings(texts, settings):
+    cfg = _get_embedding_settings(settings)
+    if not cfg.get('enabled'):
+        return [], {'enabled': False, 'provider': cfg.get('provider') or 'Off', 'reason': 'disabled'}
+    clean_texts = [cstr(t or '').strip()[:8000] for t in (texts or []) if cstr(t or '').strip()]
+    if not clean_texts:
+        return [], {'enabled': True, 'provider': cfg.get('provider'), 'model': cfg.get('model'), 'count': 0}
+    if cfg['provider'] in ('OpenAI', 'OpenAI Compatible'):
+        vectors = _embed_openai(clean_texts, cfg)
+    elif cfg['provider'] == 'Gemini':
+        vectors = _embed_gemini(clean_texts, cfg)
+    else:
+        return [], {'enabled': False, 'provider': cfg.get('provider'), 'reason': 'unsupported_provider'}
+    return vectors, {'enabled': True, 'provider': cfg.get('provider'), 'model': cfg.get('model'), 'count': len(vectors), 'dims': len(vectors[0]) if vectors else 0}
+
+
+def embed_query(text, settings):
+    vectors, info = get_embeddings([text], settings)
+    return (vectors[0] if vectors else []), info
+
 
 
 def chunk_text(text, source_title='', source_url='', chunk_size=None, overlap=None):
@@ -257,25 +402,55 @@ def _score_chunk(query_tokens, query_text, chunk):
     return score
 
 
-def retrieve_chunks(question, chunks, top_k=None, max_context_chars=None):
+def _vector_score(query_vector, chunk):
+    emb = chunk.get('embedding')
+    if not query_vector or not isinstance(emb, list) or not emb:
+        return 0.0
+    try:
+        return _cosine(query_vector, emb)
+    except Exception:
+        return 0.0
+
+
+def retrieve_chunks(question, chunks, top_k=None, max_context_chars=None, query_vector=None):
     top_k = int(top_k or DEFAULT_TOP_K)
     max_context_chars = int(max_context_chars or DEFAULT_MAX_CONTEXT)
     query_tokens = list(dict.fromkeys(_tokens(question)))
-    if not query_tokens or not chunks:
+    if (not query_tokens and not query_vector) or not chunks:
         return []
     scored = []
+    max_lex = 0.0
     for ch in chunks:
-        score = _score_chunk(query_tokens, question, ch)
-        if score <= 0:
-            continue
+        lex = _score_chunk(query_tokens, question, ch) if query_tokens else 0.0
+        if lex > max_lex:
+            max_lex = lex
+    for ch in chunks:
+        lex = _score_chunk(query_tokens, question, ch) if query_tokens else 0.0
+        lex_norm = (lex / max_lex) if max_lex > 0 else 0.0
+        vec = _vector_score(query_vector, ch) if query_vector else 0.0
+        # Hybrid score. If no vector available, lexical-only behavior remains.
+        if query_vector:
+            score = (0.65 * vec) + (0.35 * lex_norm)
+            # small bonus when both agree
+            if vec > 0.25 and lex_norm > 0.15:
+                score += 0.05
+            # require some signal
+            if vec < 0.18 and lex_norm <= 0:
+                continue
+        else:
+            score = lex
+            if score <= 0:
+                continue
         row = dict(ch)
-        row['score'] = round(score, 4)
+        row['score'] = round(float(score), 4)
+        row['lexical_score'] = round(float(lex), 4)
+        row['vector_score'] = round(float(vec), 4)
         scored.append(row)
-    scored.sort(key=lambda x: (-x.get('score', 0), x.get('chunk_no', 999999)))
+    scored.sort(key=lambda x: (-x.get('score', 0), -x.get('vector_score', 0), -x.get('lexical_score', 0), x.get('chunk_no', 999999)))
 
     selected = []
     total = 0
-    for row in scored[:max(top_k * 3, top_k)]:
+    for row in scored[:max(top_k * 4, top_k)]:
         content = cstr(row.get('content') or '')
         if not content:
             continue
@@ -344,13 +519,7 @@ def sources_to_chunks(sources, chunk_size=None, overlap=None):
         if not text:
             continue
         # prefer stored chunks
-        stored = []
-        raw = src.get('chunks_json')
-        if raw:
-            try:
-                stored = json.loads(raw)
-            except Exception:
-                stored = []
+        stored = _json_loads(src.get('chunks_json'), [])
         if isinstance(stored, list) and stored:
             for ch in stored:
                 if not isinstance(ch, dict):
@@ -365,13 +534,85 @@ def sources_to_chunks(sources, chunk_size=None, overlap=None):
                     'heading': cstr(ch.get('heading') or src.get('title') or ''),
                     'content': content,
                     'chunk_no': ch.get('chunk_no') or 0,
+                    'embedding': ch.get('embedding') if isinstance(ch.get('embedding'), list) else None,
+                    'content_hash': ch.get('content_hash') or '',
                 })
             continue
-        # fallback: chunk on the fly
+        # fallback: chunk on the fly (no embeddings)
         for ch in chunk_text(text, source_title=src.get('title') or src.get('name') or 'Knowledge Source', source_url=src.get('source_url') or '', chunk_size=chunk_size, overlap=overlap):
             ch['source_name'] = src.get('name') or ''
             chunks.append(ch)
     return chunks
+
+
+def _embedding_cache_key(settings, chunk_size, overlap):
+    cfg = _get_embedding_settings(settings)
+    if not cfg.get('enabled'):
+        return ''
+    base = '|'.join([cfg.get('provider') or '', cfg.get('model') or '', cfg.get('base_url') or '', str(chunk_size), str(overlap)])
+    return _hash(base)
+
+
+def _apply_embeddings_to_chunks(chunks, settings, existing_chunks=None):
+    cfg = _get_embedding_settings(settings)
+    if not cfg.get('enabled'):
+        return chunks, {'enabled': False, 'provider': cfg.get('provider') or 'Off', 'embedded': 0, 'reused': 0}
+    existing = {}
+    for ch in (_json_loads(existing_chunks, []) or []):
+        if not isinstance(ch, dict):
+            continue
+        h = cstr(ch.get('content_hash') or '')
+        emb = ch.get('embedding')
+        if h and isinstance(emb, list) and emb and ch.get('embedding_model') == cfg.get('model') and ch.get('embedding_provider') == cfg.get('provider'):
+            existing[h] = emb
+
+    missing = []
+    missing_idx = []
+    reused = 0
+    for i, ch in enumerate(chunks):
+        h = cstr(ch.get('content_hash') or _hash(ch.get('content') or ''))
+        ch['content_hash'] = h
+        if h in existing:
+            ch['embedding'] = existing[h]
+            ch['embedding_model'] = cfg.get('model')
+            ch['embedding_provider'] = cfg.get('provider')
+            reused += 1
+        else:
+            missing.append(cstr(ch.get('content') or '')[:8000])
+            missing_idx.append(i)
+
+    embedded = 0
+    error = ''
+    if missing:
+        try:
+            vectors, info = get_embeddings(missing, settings)
+            for j, idx in enumerate(missing_idx):
+                vec = vectors[j] if j < len(vectors) else None
+                if isinstance(vec, list) and vec:
+                    chunks[idx]['embedding'] = vec
+                    chunks[idx]['embedding_model'] = cfg.get('model')
+                    chunks[idx]['embedding_provider'] = cfg.get('provider')
+                    embedded += 1
+            if not vectors and info.get('reason'):
+                error = cstr(info.get('reason'))
+        except Exception as e:
+            error = str(e)[:300]
+
+    # mark chunks with model metadata when present
+    for ch in chunks:
+        if isinstance(ch.get('embedding'), list) and ch.get('embedding'):
+            ch.setdefault('embedding_model', cfg.get('model'))
+            ch.setdefault('embedding_provider', cfg.get('provider'))
+
+    return chunks, {
+        'enabled': True,
+        'provider': cfg.get('provider'),
+        'model': cfg.get('model'),
+        'embedded': embedded,
+        'reused': reused,
+        'missing': len(missing),
+        'error': error,
+    }
 
 
 def build_business_chunks(settings, chunk_size=None, overlap=None):
@@ -383,6 +624,29 @@ def build_business_chunks(settings, chunk_size=None, overlap=None):
     for ch in chunks:
         ch['source_name'] = 'Business Information'
         ch['source_title'] = title + ' - Business Information'
+
+    # cache embeddings for business info in cache (not a DocType field)
+    cache = frappe.cache()
+    cache_key = 'aifrontend:rag:bizembed:' + (_embedding_cache_key(settings, int(chunk_size or DEFAULT_CHUNK_SIZE), int(overlap or DEFAULT_CHUNK_OVERLAP)) or 'off')
+    cached = cache.get_value(cache_key)
+    cached_data = _json_loads(cached, {}) if cached else {}
+    if isinstance(cached_data, dict) and cstr(cached_data.get('content_hash')) == _hash(business):
+        existing = cached_data.get('chunks') or []
+        by_hash = {}
+        for c in existing:
+            if isinstance(c, dict) and c.get('content_hash') and isinstance(c.get('embedding'), list):
+                by_hash[c['content_hash']] = c['embedding']
+        for ch in chunks:
+            if ch.get('content_hash') in by_hash:
+                ch['embedding'] = by_hash[ch['content_hash']]
+
+    chunks, emb_info = _apply_embeddings_to_chunks(chunks, settings, existing_chunks=cached_data.get('chunks') if isinstance(cached_data, dict) else [])
+    # store cache only when embeddings enabled and no fatal error
+    if emb_info.get('enabled'):
+        try:
+            cache.set_value(cache_key, json.dumps({'content_hash': _hash(business), 'chunks': [{'content_hash': c.get('content_hash'), 'embedding': c.get('embedding'), 'embedding_model': c.get('embedding_model'), 'embedding_provider': c.get('embedding_provider')} for c in chunks]}, ensure_ascii=False), expires_in_sec=60*60*24*30)
+        except Exception:
+            pass
     return chunks
 
 
@@ -396,11 +660,15 @@ def get_rag_context(settings, question, history=None):
 
     sources = get_sources_for_rag()
     use_rag = should_use_rag(settings, sources)
+    emb_cfg = _get_embedding_settings(settings)
     info = {
         'mode': mode,
         'used': use_rag,
         'source_count': len(sources),
         'total_chars': total_knowledge_chars(settings, sources),
+        'embedding_provider': emb_cfg.get('provider') or 'Off',
+        'embedding_model': emb_cfg.get('model') or '',
+        'embeddings_enabled': bool(emb_cfg.get('enabled')),
     }
     if not use_rag:
         return '', info
@@ -408,6 +676,7 @@ def get_rag_context(settings, question, history=None):
     chunks = build_business_chunks(settings, chunk_size=chunk_size, overlap=overlap)
     chunks.extend(sources_to_chunks(sources, chunk_size=chunk_size, overlap=overlap))
     info['chunk_count'] = len(chunks)
+    info['chunks_with_embeddings'] = sum(1 for c in chunks if isinstance(c.get('embedding'), list) and c.get('embedding'))
 
     # Build retrieval query: question + recent user messages for context.
     query_parts = [cstr(question).strip()]
@@ -417,9 +686,21 @@ def get_rag_context(settings, question, history=None):
                 query_parts.append(cstr(item.get('content') or '')[:300])
     query = '\n'.join([p for p in query_parts if p])
 
-    selected = retrieve_chunks(query, chunks, top_k=top_k, max_context_chars=max_context)
+    query_vector = []
+    emb_info = {'enabled': False}
+    if emb_cfg.get('enabled'):
+        try:
+            query_vector, emb_info = embed_query(query, settings)
+        except Exception as e:
+            emb_info = {'enabled': True, 'error': str(e)[:300], 'provider': emb_cfg.get('provider'), 'model': emb_cfg.get('model')}
+            query_vector = []
+    info['query_embedding'] = emb_info
+    info['hybrid'] = bool(query_vector)
+
+    selected = retrieve_chunks(query, chunks, top_k=top_k, max_context_chars=max_context, query_vector=query_vector)
     info['selected_count'] = len(selected)
     info['selected_scores'] = [s.get('score') for s in selected]
+    info['selected_vector_scores'] = [s.get('vector_score') for s in selected]
 
     if not selected:
         # No relevant chunks found; fall back to business info (trimmed) so bot can still answer.
@@ -442,7 +723,7 @@ def get_rag_context(settings, question, history=None):
     return context, info
 
 
-def sync_source_doc(doc):
+def sync_source_doc(doc, settings=None):
     text = _clean(doc.get('text_content'))
     if not text and cstr(doc.get('source_type')) == 'URL':
         # URL fetch is optional and may be blocked; keep it safe.
@@ -455,13 +736,37 @@ def sync_source_doc(doc):
     if len(text) > MAX_SOURCE_CHARS:
         text = text[:MAX_SOURCE_CHARS]
         doc.text_content = text
-    chunks = chunk_text(text, source_title=doc.get('title') or doc.name, source_url=doc.get('source_url') or '', chunk_size=DEFAULT_CHUNK_SIZE, overlap=DEFAULT_CHUNK_OVERLAP)
+    chunk_size = int((settings or {}).get('rag_chunk_size') or DEFAULT_CHUNK_SIZE)
+    overlap = int((settings or {}).get('rag_chunk_overlap') or DEFAULT_CHUNK_OVERLAP)
+    chunks = chunk_text(text, source_title=doc.get('title') or doc.name, source_url=doc.get('source_url') or '', chunk_size=chunk_size, overlap=overlap)
+
+    # Embed chunks when embedding provider is configured. Existing lexical flow remains.
+    emb_info = {'enabled': False}
+    try:
+        if settings is None:
+            settings = frappe.get_single('AI Frontend Bot Settings').as_dict()
+        existing = _json_loads(doc.get('chunks_json'), [])
+        chunks, emb_info = _apply_embeddings_to_chunks(chunks, settings, existing_chunks=existing)
+    except Exception as e:
+        emb_info = {'enabled': True, 'error': str(e)[:300]}
+
     doc.chunks_json = json.dumps(chunks, ensure_ascii=False)
     doc.chunk_count = len(chunks)
     doc.character_count = len(text)
     doc.last_synced_on = now_datetime()
-    doc.sync_status = 'Synced' if text else 'Empty'
-    doc.error_message = ''
+    if text:
+        if emb_info.get('enabled') and emb_info.get('error'):
+            doc.sync_status = 'Synced (embedding error)'
+            doc.error_message = cstr(emb_info.get('error'))[:500]
+        elif emb_info.get('enabled'):
+            doc.sync_status = f"Synced (embeddings {emb_info.get('embedded',0) + emb_info.get('reused',0)}/{len(chunks)})"
+            doc.error_message = ''
+        else:
+            doc.sync_status = 'Synced'
+            doc.error_message = ''
+    else:
+        doc.sync_status = 'Empty'
+        doc.error_message = ''
     return chunks
 
 
@@ -526,6 +831,11 @@ def _run_auto_sync(freq):
         limit_page_length=500,
     )
     changed = 0
+    settings = None
+    try:
+        settings = frappe.get_single('AI Frontend Bot Settings').as_dict()
+    except Exception:
+        settings = None
     for name in names:
         try:
             doc = frappe.get_doc('AI Frontend Bot Knowledge Source', name)
@@ -537,11 +847,16 @@ def _run_auto_sync(freq):
                 needs_sync = True
             elif text and not cstr(doc.get('chunks_json') or '').strip():
                 needs_sync = True
+            # If embeddings are enabled but existing chunks have no vectors, resync.
+            if not needs_sync and settings and cstr(settings.get('rag_embedding_provider') or 'Off') != 'Off':
+                stored = _json_loads(doc.get('chunks_json'), [])
+                if stored and not any(isinstance(ch, dict) and isinstance(ch.get('embedding'), list) and ch.get('embedding') for ch in stored):
+                    needs_sync = True
             if not needs_sync:
                 continue
             old_hash = _hash(text)
             before_chunks = cstr(doc.get('chunks_json') or '')
-            sync_source_doc(doc)
+            sync_source_doc(doc, settings=settings)
             new_hash = _hash(_clean(doc.get('text_content')))
             if new_hash != old_hash or cstr(doc.get('chunks_json') or '') != before_chunks:
                 changed += 1
@@ -688,7 +1003,20 @@ def discover_pages_from_sitemap(sitemap_url=None, limit=None):
 
     urls = fetch_sitemap_urls(sitemap_url, limit=limit)
     if not urls:
-        return {'ok': False, 'message': 'No page URLs found in sitemap. Check the sitemap URL.', 'sitemap_url': sitemap_url}
+        # give a helpful reason
+        reason = 'No page URLs found in sitemap. Check the sitemap URL.'
+        try:
+            import requests
+            resp = requests.get(sitemap_url, timeout=15, headers={'User-Agent': 'QAgentBot/1.0 (+sitemap-sync)'})
+            ct = (resp.headers.get('Content-Type') or '').lower()
+            body = (resp.text or '')[:500].lower()
+            if resp.status_code >= 400:
+                reason = f'Sitemap URL returned HTTP {resp.status_code}.'
+            elif 'html' in ct and '<urlset' not in body and '<sitemapindex' not in body:
+                reason = 'This URL did not return a sitemap XML (it returned an HTML page). This site may not have a sitemap or may be JS-rendered. Add page URLs as Knowledge Sources manually, or use a real sitemap.xml URL.'
+        except Exception:
+            pass
+        return {'ok': False, 'message': reason, 'sitemap_url': sitemap_url}
 
     created = 0
     existing = 0

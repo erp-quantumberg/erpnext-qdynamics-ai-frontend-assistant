@@ -83,12 +83,19 @@ def _split_lines(value, defaults):
 def _settings():
     doc = frappe.get_single('AI Frontend Bot Settings')
     api_key = ''
+    rag_embedding_api_key = ''
     try:
         api_key = get_decrypted_password(
             'AI Frontend Bot Settings', 'AI Frontend Bot Settings', 'api_key', raise_exception=False
         ) or ''
     except Exception:
         api_key = ''
+    try:
+        rag_embedding_api_key = get_decrypted_password(
+            'AI Frontend Bot Settings', 'AI Frontend Bot Settings', 'rag_embedding_api_key', raise_exception=False
+        ) or ''
+    except Exception:
+        rag_embedding_api_key = ''
     enabled = doc.get('enabled')
     if enabled is None:
         enabled = 1
@@ -122,6 +129,17 @@ def _settings():
         'rag_sitemap_url': doc.get('rag_sitemap_url') or '',
         'rag_auto_discover_pages': int(doc.get('rag_auto_discover_pages') or 0),
         'rag_max_pages': int(doc.get('rag_max_pages') or 50),
+        'rag_embedding_provider': doc.get('rag_embedding_provider') or 'Off',
+        'rag_embedding_model': doc.get('rag_embedding_model') or '',
+        'rag_embedding_base_url': doc.get('rag_embedding_base_url') or '',
+        'rag_embedding_api_key': rag_embedding_api_key,
+        'voice_enabled': int(doc.get('voice_enabled') or 0),
+        'voice_wake_enabled': int(doc.get('voice_wake_enabled') or 0),
+        'voice_wake_phrase': doc.get('voice_wake_phrase') or 'hi',
+        'voice_wake_greeting': doc.get('voice_wake_greeting') or 'Hi! How can I help you?',
+        'voice_default_language': doc.get('voice_default_language') or 'en-IN',
+        'voice_gender': doc.get('voice_gender') or 'Female',
+        'voice_reply_enabled': int(doc.get('voice_reply_enabled') or 0),
     }
 
 
@@ -158,6 +176,15 @@ def _config_payload(settings):
         'sales_message': _text(settings, 'frontend_sales_message', DEFAULT_SALES_MESSAGE),
         'sales_actions': actions,
         'whatsapp': False,
+        'voice': {
+            'enabled': int(settings.get('voice_enabled') or 0),
+            'wake_enabled': int(settings.get('voice_wake_enabled') or 0),
+            'wake_phrase': _text(settings, 'voice_wake_phrase', 'hi'),
+            'wake_greeting': _text(settings, 'voice_wake_greeting', 'Hi! How can I help you?'),
+            'default_language': _text(settings, 'voice_default_language', 'en-IN'),
+            'gender': 'male' if _text(settings, 'voice_gender', 'Female').lower() == 'male' else 'female',
+            'reply_enabled': int(settings.get('voice_reply_enabled') or 0),
+        },
     }
 
 

@@ -44,19 +44,22 @@ def rebuild_knowledge():
     _require_manager()
     if not frappe.db.exists('DocType', 'AI Frontend Bot Knowledge Source'):
         return {'ok': False, 'message': 'Knowledge Source DocType not found. Run migrate first.'}
+    settings = _settings()
     names = frappe.get_all('AI Frontend Bot Knowledge Source', pluck='name', limit_page_length=500)
     synced = 0
+    embedded_chunks = 0
     errors = []
     for name in names:
         try:
             doc = frappe.get_doc('AI Frontend Bot Knowledge Source', name)
-            qrag.sync_source_doc(doc)
+            chunks = qrag.sync_source_doc(doc, settings=settings)
             doc.save(ignore_permissions=True)
             synced += 1
+            embedded_chunks += sum(1 for c in (chunks or []) if isinstance(c.get('embedding'), list) and c.get('embedding'))
         except Exception as e:
             errors.append({'name': name, 'error': str(e)[:200]})
     frappe.db.commit()
-    return {'ok': True, 'synced': synced, 'total': len(names), 'errors': errors}
+    return {'ok': True, 'synced': synced, 'total': len(names), 'embedded_chunks': embedded_chunks, 'errors': errors}
 
 
 @frappe.whitelist(methods=['POST'])
@@ -79,7 +82,15 @@ def test_retrieval(question='What do you offer?'):
         else:
             msg = 'RAG was not used for this case. Full Business Information was used.'
     else:
-        msg = 'RAG is active. Retrieved chunks were selected for this question.'
+        emb = info.get('query_embedding') or {}
+        if info.get('hybrid'):
+            msg = 'Hybrid RAG is active (keyword + embedding vectors). Retrieved chunks were selected for this question.'
+        elif emb.get('enabled') and emb.get('error'):
+            msg = 'RAG is active (keyword fallback). Embedding query failed: ' + str(emb.get('error'))[:180]
+        elif info.get('embeddings_enabled'):
+            msg = 'RAG is active. Embeddings are configured, but keyword retrieval was used for this query.'
+        else:
+            msg = 'RAG is active (keyword retrieval). Embeddings are Off.'
     return {'ok': True, 'question': question, 'info': info, 'context_preview': preview, 'message': msg}
 
 

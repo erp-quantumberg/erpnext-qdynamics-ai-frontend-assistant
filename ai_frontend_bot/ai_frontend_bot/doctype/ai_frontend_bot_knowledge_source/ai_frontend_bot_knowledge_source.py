@@ -24,7 +24,8 @@ class AIFrontendBotKnowledgeSource(Document):
 def sync_source(name):
     frappe.only_for('System Manager')
     doc = frappe.get_doc('AI Frontend Bot Knowledge Source', name)
-    sync_source_doc(doc)
+    settings = frappe.get_single('AI Frontend Bot Settings').as_dict()
+    sync_source_doc(doc, settings=settings)
     doc.save(ignore_permissions=True)
     frappe.db.commit()
     return {
@@ -34,4 +35,5 @@ def sync_source(name):
         'character_count': doc.character_count,
         'sync_status': doc.sync_status,
         'last_synced_on': doc.last_synced_on,
+        'error_message': doc.error_message,
     }

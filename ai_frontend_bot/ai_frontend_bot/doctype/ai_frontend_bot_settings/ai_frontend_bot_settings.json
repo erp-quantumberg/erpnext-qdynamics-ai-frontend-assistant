@@ -27,12 +27,24 @@
   "frontend_sales_actions",
   "website_messages_per_hour",
   "frontend_lead_email",
+  "voice_section",
+  "voice_enabled",
+  "voice_wake_enabled",
+  "voice_wake_phrase",
+  "voice_wake_greeting",
+  "voice_default_language",
+  "voice_gender",
+  "voice_reply_enabled",
   "rag_section",
   "rag_mode",
   "rag_chunk_size",
   "rag_chunk_overlap",
   "rag_top_k",
   "rag_max_context_chars",
+  "rag_embedding_provider",
+  "rag_embedding_model",
+  "rag_embedding_base_url",
+  "rag_embedding_api_key",
   "rag_auto_sync_last_run",
   "rag_max_pages",
   "rag_auto_discover_pages",
@@ -243,6 +255,85 @@
    "fieldtype": "Int",
    "label": "Max Sitemap Pages",
    "description": "Safety limit for auto-imported pages."
+  },
+  {
+   "default": "Off",
+   "fieldname": "rag_embedding_provider",
+   "fieldtype": "Select",
+   "label": "Embedding Provider",
+   "options": "Off\nOpenAI\nOpenAI Compatible\nGemini",
+   "description": "Used for semantic RAG. Off keeps existing keyword-based RAG. OpenAI is recommended (text-embedding-3-small)."
+  },
+  {
+   "default": "text-embedding-3-small",
+   "fieldname": "rag_embedding_model",
+   "fieldtype": "Data",
+   "label": "Embedding Model",
+   "description": "Example: text-embedding-3-small (OpenAI) or gemini-embedding-001 (Gemini)."
+  },
+  {
+   "fieldname": "rag_embedding_base_url",
+   "fieldtype": "Data",
+   "label": "Embedding Base URL",
+   "description": "Optional. Leave blank for provider default. For OpenAI Compatible, set base URL like https://api.example.com/v1."
+  },
+  {
+   "fieldname": "rag_embedding_api_key",
+   "fieldtype": "Password",
+   "label": "Embedding API Key",
+   "description": "Optional. If empty, the main API Key is used when provider matches."
+  },
+  {
+   "fieldname": "voice_section",
+   "fieldtype": "Section Break",
+   "label": "Voice Assistant"
+  },
+  {
+   "default": "1",
+   "fieldname": "voice_enabled",
+   "fieldtype": "Check",
+   "label": "Enable Voice Assistant"
+  },
+  {
+   "default": "0",
+   "fieldname": "voice_wake_enabled",
+   "fieldtype": "Check",
+   "label": "Enable Wake Word",
+   "description": "When enabled, the widget listens for the wake phrase and opens automatically."
+  },
+  {
+   "default": "hi",
+   "fieldname": "voice_wake_phrase",
+   "fieldtype": "Data",
+   "label": "Wake Phrase",
+   "description": "Example: hi. User can change this."
+  },
+  {
+   "default": "en-IN",
+   "fieldname": "voice_default_language",
+   "fieldtype": "Select",
+   "label": "Default Voice Language",
+   "options": "en-IN\nen-US\nhi-IN\nkn-IN\nta-IN\nte-IN"
+  },
+  {
+   "default": "1",
+   "fieldname": "voice_reply_enabled",
+   "fieldtype": "Check",
+   "label": "Read Bot Replies Aloud"
+  },
+  {
+   "default": "Female",
+   "fieldname": "voice_gender",
+   "fieldtype": "Select",
+   "label": "Default Voice Gender",
+   "options": "Female\nMale"
+  },
+  {
+   "default": "Hi! How can I help you?",
+   "fieldname": "voice_wake_greeting",
+   "fieldtype": "Data",
+   "label": "Wake Greeting",
+   "description": "Spoken when the wake phrase opens the assistant."
   }
  ],
  "index_web_pages_for_search": 0,
